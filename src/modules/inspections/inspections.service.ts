@@ -16,13 +16,18 @@ type ProductionLocation = Coordinates & {
   province?: string;
 };
 type InspectionPolicyDocument = { _id: string; [key: string]: any };
-const validCoordinates = (value: any): value is Coordinates =>
-  value && Number.isFinite(value.latitude) && value.latitude >= -90 && value.latitude <= 90 &&
-  Number.isFinite(value.longitude) && value.longitude >= -180 && value.longitude <= 180;
+const validCoordinates = (value: unknown): value is Coordinates => {
+  if (typeof value !== 'object' || value === null) return false;
+  const coordinates = value as Record<string, unknown>;
+  return typeof coordinates.latitude === 'number' && Number.isFinite(coordinates.latitude) &&
+    coordinates.latitude >= -90 && coordinates.latitude <= 90 &&
+    typeof coordinates.longitude === 'number' && Number.isFinite(coordinates.longitude) &&
+    coordinates.longitude >= -180 && coordinates.longitude <= 180;
+};
 const validProductionLocation = (value: unknown): value is ProductionLocation => {
-  if (!validCoordinates(value) || !('type' in value)) return false;
-  const { type } = value;
-  return locationTypes.some(locationType => locationType === type);
+  if (!validCoordinates(value)) return false;
+  const type = (value as Record<string, unknown>).type;
+  return typeof type === 'string' && locationTypes.includes(type as typeof locationTypes[number]);
 };
 
 function distanceKm(a: Coordinates, b: Coordinates) {
@@ -139,6 +144,8 @@ export class InspectionsService implements OnModuleInit {
         baseLocation: profile.baseLocation, biography: profile.biography, reviewNote: profile.reviewNote,
       } : null,
       nearbyLocations,
+      availableRequests: profile?.status === 'approved'
+        ? await this.availableRequestsForInspector(memberId, profile) : [],
       locations: locations.map(row => ({
         id: String(row._id), title: row.title, type: row.location?.type,
         city: row.location?.city, province: row.location?.province,
@@ -150,6 +157,46 @@ export class InspectionsService implements OnModuleInit {
         request: this.publicRequest(byId.get(String(row.requestId))),
       })),
     };
+  }
+
+  private async availableRequestsForInspector(memberId: Types.ObjectId, profile: any) {
+    if (profile.isActive === false || !validCoordinates(profile.baseLocation)) return [];
+    const policy = await this.policy();
+    const activeCount = await this.assignments.countDocuments({
+      inspectorMemberId: memberId, status: { $in: activeAssignmentStates },
+    });
+    if (activeCount >= Number(policy.maxActiveAssignments || 4)) return [];
+
+    const requests = await this.requests.find({
+      status: 'awaiting_inspector',
+      producerMemberId: { $ne: memberId },
+      rejectedInspectorIds: { $nin: [memberId] },
+    }).sort({ createdAt: -1 }).limit(300).toArray();
+    const eligible: Array<{ request: any; distance: number }> = [];
+    for (const request of requests) {
+      if (!validCoordinates(request.location)) continue;
+      const matchesSpecialty = profile.specialties?.includes('all-crops') ||
+        profile.specialties?.includes('crop_quality') ||
+        profile.specialties?.includes(request.inspectionType);
+      if (!matchesSpecialty) continue;
+      const distance = distanceKm(profile.baseLocation, request.location);
+      if (distance > Number(profile.serviceRadiusKm || 0)) continue;
+      eligible.push({ request, distance });
+    }
+
+    return eligible
+      .sort((a, b) => a.distance - b.distance ||
+        new Date(b.request.createdAt || 0).getTime() - new Date(a.request.createdAt || 0).getTime())
+      .slice(0, 50)
+      .map(({ request, distance }) => ({
+        ...this.publicRequest(request),
+        producer: request.producerSnapshot ? {
+          fullName: request.producerSnapshot.fullName || 'عضو ساری‌چین',
+          city: request.producerSnapshot.city,
+          province: request.producerSnapshot.province,
+        } : undefined,
+        distanceKm: Math.round(distance * 10) / 10,
+      }));
   }
 
   private publicRequest(row: any) {
@@ -249,55 +296,74 @@ export class InspectionsService implements OnModuleInit {
       assignmentAttempts: 0, rejectedInspectorIds: [],
     };
     const result = await this.requests.insertOne(document);
-    const request = { ...document, _id: result.insertedId };
-    await this.assignNext(request);
-    return this.publicRequest(await this.requests.findOne({ _id: result.insertedId }));
+    return this.publicRequest({ ...document, _id: result.insertedId });
   }
 
-  private async assignNext(request: any) {
+  async volunteerForRequest(memberId: Types.ObjectId, requestId: string) {
+    if (!isObjectIdOrHexString(requestId)) throw new BadRequestException('شناسه درخواست نظارت معتبر نیست.');
+    await this.expireOffers();
+
+    const profile = await this.profiles.findOne({ memberId, status: 'approved' });
+    if (!profile || profile.isActive === false || !validCoordinates(profile.baseLocation)) {
+      throw new ConflictException('برای اعلام آمادگی، ابتدا باید صلاحیت و موقعیت فعالیت ناظر تأیید شده باشد.');
+    }
     const policy = await this.policy();
-    const rejected = (request.rejectedInspectorIds || []).map((id: any) => new Types.ObjectId(id));
-    const profiles = await this.profiles.find({
-      status: 'approved', isActive: { $ne: false }, memberId: { $nin: [request.producerMemberId, ...rejected] },
-      specialties: { $in: [request.inspectionType, 'all-crops', 'crop_quality'] },
-    }).toArray();
-    const eligible: Array<{ profile: any; distance: number; activeCount: number; weight: number }> = [];
-    for (const profile of profiles) {
-      if (!validCoordinates(profile.baseLocation)) continue;
-      const distance = distanceKm(request.location, profile.baseLocation);
-      if (distance > Number(profile.serviceRadiusKm || 0)) continue;
-      const activeCount = await this.assignments.countDocuments({
-        inspectorMemberId: profile.memberId, status: { $in: activeAssignmentStates },
-      });
-      if (activeCount >= Number(policy.maxActiveAssignments)) continue;
-      eligible.push({ profile, distance, activeCount, weight: 1 / (1 + distance) / (1 + activeCount) });
-    }
-    if (!eligible.length) {
-      await this.requests.updateOne({ _id: request._id }, {
-        $set: { status: 'awaiting_inspector', updatedAt: new Date() }, $unset: { assignmentId: '' },
-      });
-      return null;
-    }
-    eligible.sort((a, b) => a.distance - b.distance);
-    const pool = eligible.slice(0, Math.max(1, Math.min(10, Number(policy.nearestPoolSize) || 5)));
-    const totalWeight = pool.reduce((sum, item) => sum + item.weight, 0);
-    let needle = Math.random() * totalWeight;
-    let chosen = pool[pool.length - 1];
-    for (const item of pool) {
-      needle -= item.weight;
-      if (needle <= 0) { chosen = item; break; }
-    }
-    const now = new Date();
-    const assignment = await this.assignments.insertOne({
-      requestId: request._id, inspectorMemberId: chosen.profile.memberId,
-      status: 'offered', distanceKm: Math.round(chosen.distance * 10) / 10,
-      offeredAt: now, expiresAt: new Date(now.getTime() + Number(policy.offerMinutes) * 60_000), createdAt: now,
+    const activeCount = await this.assignments.countDocuments({
+      inspectorMemberId: memberId, status: { $in: activeAssignmentStates },
     });
-    await this.requests.updateOne({ _id: request._id }, {
-      $set: { status: 'offered', assignmentId: assignment.insertedId, assignedInspectorId: chosen.profile.memberId, updatedAt: now },
+    if (activeCount >= Number(policy.maxActiveAssignments || 4)) {
+      throw new ConflictException('ظرفیت مأموریت‌های فعال شما تکمیل شده است.');
+    }
+
+    const requestFilter = {
+      _id: new Types.ObjectId(requestId),
+      status: 'awaiting_inspector',
+      producerMemberId: { $ne: memberId },
+      rejectedInspectorIds: { $nin: [memberId] },
+    };
+    const request = await this.requests.findOne(requestFilter);
+    if (!request) throw new ConflictException('این درخواست دیگر در برد نظارت قابل انتخاب نیست.');
+    if (!validCoordinates(request.location)) {
+      throw new ConflictException('موقعیت درخواست نظارت مختصات معتبر ندارد.');
+    }
+    const matchesSpecialty = profile.specialties?.includes('all-crops') ||
+      profile.specialties?.includes('crop_quality') ||
+      profile.specialties?.includes(request.inspectionType);
+    if (!matchesSpecialty) throw new ConflictException('تخصص شما با این درخواست نظارت مطابقت ندارد.');
+
+    const distance = distanceKm(profile.baseLocation, request.location);
+    if (distance > Number(profile.serviceRadiusKm || 0)) {
+      throw new ConflictException('این محل خارج از شعاع فعالیت ثبت‌شده شماست.');
+    }
+
+    const now = new Date();
+    const assignmentId = new Types.ObjectId();
+    const claimed = await this.requests.updateOne(requestFilter, {
+      $set: {
+        status: 'offered', assignmentId, assignedInspectorId: memberId, updatedAt: now,
+      },
       $inc: { assignmentAttempts: 1 },
     });
-    return assignment.insertedId;
+    if (!claimed.modifiedCount) {
+      throw new ConflictException('این درخواست هم‌زمان توسط ناظر دیگری انتخاب شده است.');
+    }
+
+    const expiresAt = new Date(now.getTime() + Number(policy.offerMinutes || 90) * 60_000);
+    try {
+      await this.assignments.insertOne({
+        _id: assignmentId, requestId: request._id, inspectorMemberId: memberId,
+        status: 'offered', distanceKm: Math.round(distance * 10) / 10,
+        volunteeredAt: now, offeredAt: now, expiresAt, createdAt: now,
+      });
+    } catch (error) {
+      await this.requests.updateOne({ _id: request._id, status: 'offered', assignmentId }, {
+        $set: { status: 'awaiting_inspector', updatedAt: new Date() },
+        $unset: { assignmentId: '', assignedInspectorId: '' },
+      });
+      throw error;
+    }
+
+    return { status: 'offered', assignmentId: String(assignmentId), expiresAt };
   }
 
   private async expireOffers() {
@@ -307,13 +373,13 @@ export class InspectionsService implements OnModuleInit {
         $set: { status: 'expired', closedAt: new Date() },
       });
       if (!changed.modifiedCount) continue;
-      const request = await this.requests.findOne({ _id: assignment.requestId });
-      if (!request || request.status !== 'offered') continue;
-      await this.requests.updateOne({ _id: request._id }, {
+      await this.requests.updateOne({
+        _id: assignment.requestId, status: 'offered', assignmentId: assignment._id,
+      }, {
         $addToSet: { rejectedInspectorIds: assignment.inspectorMemberId },
-        $set: { status: 'awaiting_inspector', updatedAt: new Date() }, $unset: { assignmentId: '', assignedInspectorId: '' },
+        $set: { status: 'awaiting_inspector', updatedAt: new Date() },
+        $unset: { assignmentId: '', assignedInspectorId: '' },
       });
-      await this.assignNext({ ...request, rejectedInspectorIds: [...(request.rejectedInspectorIds || []), assignment.inspectorMemberId] });
     }
   }
 
@@ -331,11 +397,11 @@ export class InspectionsService implements OnModuleInit {
     const now = new Date();
     if (decision === 'decline') {
       await this.assignments.updateOne({ _id: assignment._id, status: 'offered' }, { $set: { status: 'declined', closedAt: now } });
-      await this.requests.updateOne({ _id: request._id }, {
+      await this.requests.updateOne({ _id: request._id, status: 'offered', assignmentId: assignment._id }, {
         $addToSet: { rejectedInspectorIds: memberId },
-        $set: { status: 'awaiting_inspector', updatedAt: now }, $unset: { assignmentId: '', assignedInspectorId: '' },
+        $set: { status: 'awaiting_inspector', updatedAt: now },
+        $unset: { assignmentId: '', assignedInspectorId: '' },
       });
-      await this.assignNext({ ...request, rejectedInspectorIds: [...(request.rejectedInspectorIds || []), memberId] });
       return { status: 'declined' };
     }
     const inspectorProfile = await this.profiles.findOne({ memberId, status: 'approved' });
@@ -489,10 +555,6 @@ export class InspectionsService implements OnModuleInit {
     await this.profiles.updateOne({ _id: profile._id, status: 'pending' }, {
       $set: { status, reviewNote: cleanText(note, 500), reviewedAt: now, reviewedBy: actor, updatedAt: now },
     });
-    if (status === 'approved') {
-      const waiting = await this.requests.find({ status: 'awaiting_inspector' }).sort({ createdAt: 1 }).limit(100).toArray();
-      for (const request of waiting) await this.assignNext(request);
-    }
     return { memberId: memberIdText, status };
   }
 

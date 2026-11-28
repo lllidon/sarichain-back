@@ -71,6 +71,7 @@ export class InspectionsService implements OnModuleInit {
       this.reports.createIndex({ requestId: 1, createdAt: -1 }),
       this.photos.createIndex({ reportId: 1 }),
     ]);
+    await this.reopenLegacyOffers();
   }
 
   private async policy() {
@@ -364,6 +365,27 @@ export class InspectionsService implements OnModuleInit {
     }
 
     return { status: 'offered', assignmentId: String(assignmentId), expiresAt };
+  }
+
+  private async reopenLegacyOffers() {
+    const legacyOffers = await this.assignments.find({
+      status: 'offered', volunteeredAt: { $exists: false },
+    }).limit(500).toArray();
+    for (const assignment of legacyOffers) {
+      const now = new Date();
+      const changed = await this.assignments.updateOne({
+        _id: assignment._id, status: 'offered', volunteeredAt: { $exists: false },
+      }, {
+        $set: { status: 'reopened', closedAt: now, reopenReason: 'opportunity_board_migration' },
+      });
+      if (!changed.modifiedCount) continue;
+      await this.requests.updateOne({
+        _id: assignment.requestId, status: 'offered', assignmentId: assignment._id,
+      }, {
+        $set: { status: 'awaiting_inspector', updatedAt: now },
+        $unset: { assignmentId: '', assignedInspectorId: '' },
+      });
+    }
   }
 
   private async expireOffers() {

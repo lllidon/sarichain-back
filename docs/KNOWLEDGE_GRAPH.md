@@ -22,6 +22,7 @@ flowchart TD
   Directory["modules/directory<br/>material suppliers"]
   Locations["modules/locations<br/>province/city reference data"]
   Org["modules/organization<br/>branches, profiles, orders, transport settings"]
+  Inspections["modules/inspections<br/>inspector profiles, requests, assignments, reports"]
   DB[("MongoDB: sarichain")]
   Panel["sarichain-panel"]
   Web["sarichain-web"]
@@ -41,6 +42,7 @@ flowchart TD
   Directory --> DB
   Locations --> DB
   Org --> DB
+  Inspections --> DB
   Panel -->|"Bearer JWT /admin APIs"| Auth
   Panel --> Catalog
   Panel --> Members
@@ -60,6 +62,7 @@ flowchart TD
 - **directory**: material-supplier directory; published listing for authenticated readers, management CRUD for administrators.
 - **locations**: province/city datasets and query endpoints.
 - **organization**: branch/profile configuration, branch-scoped orders, transport orders and tariffs.
+- **inspections**: producer inspection requests, approved inspector profiles, distance/specialty matching, inspector opportunity board, assignment decisions, field reports and Karsha rewards.
 
 ## Important data/contract relationships
 - Catalog collections: `products`, `categories`, `brands`, shared `tags`. Categories are hierarchical; product variants refer to a master product; offers are producer-owned and are distinct from catalog product records.
@@ -91,6 +94,13 @@ flowchart TD
 - MongoDB image fields must store relative paths only, e.g. `/uploads/products/SC-1001.webp` and `/uploads/category/demo-fresh-produce.webp`; do not persist a host/domain or environment-specific absolute URL.
 - `src/main.ts` serves the uploads directory at the `/uploads/` URL prefix. The frontend resolves the relative path against its configured backend base URL (currently `https://admin.dehaat.ir`).
 - Run with `npm run catalog:download-images`. The command builds the backend and runs the downloader. Re-running refreshes the local files and demo catalog image paths.
+
+## Inspector opportunity board
+- Producer requests are stored in `inspection_requests` with `status: awaiting_inspector`; creating a request does not automatically assign a single inspector.
+- `GET /web/inspections` returns `availableRequests` only for approved, active inspectors whose specialties and service radius match each open request. Results are sorted by distance and capped at 50; producer phone details are not exposed on the board.
+- `POST /web/inspections/requests/:id/volunteer` atomically claims an open request for the eligible inspector and creates an `offered` assignment. The inspector then selects one of the producer's time slots and confirms it through `PATCH /web/inspections/assignments/:id/decision`.
+- Expired or declined claims return the request to the open board and exclude that inspector from the same request. Assignment capacity, eligibility, request state and distance are enforced by the backend.
+- The admin panel continues to review inspector applications and submitted reports; the opportunity board itself is in `sarichain-web`.
 
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.

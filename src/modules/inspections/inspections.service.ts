@@ -19,8 +19,11 @@ type InspectionPolicyDocument = { _id: string; [key: string]: any };
 const validCoordinates = (value: any): value is Coordinates =>
   value && Number.isFinite(value.latitude) && value.latitude >= -90 && value.latitude <= 90 &&
   Number.isFinite(value.longitude) && value.longitude >= -180 && value.longitude <= 180;
-const validProductionLocation = (value: any): value is ProductionLocation =>
-  validCoordinates(value) && locationTypes.includes(value.type);
+const validProductionLocation = (value: unknown): value is ProductionLocation => {
+  if (!validCoordinates(value) || !('type' in value)) return false;
+  const { type } = value;
+  return locationTypes.some(locationType => locationType === type);
+};
 
 function distanceKm(a: Coordinates, b: Coordinates) {
   const radians = (value: number) => value * Math.PI / 180;

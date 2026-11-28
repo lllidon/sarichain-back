@@ -97,7 +97,8 @@ flowchart TD
 
 ## Inspector opportunity board
 - Producer requests are stored in `inspection_requests` with `status: awaiting_inspector`; creating a request does not automatically assign a single inspector.
-- `GET /web/inspections` returns `availableRequests` only for approved, active inspectors whose specialties and service radius match each open request. Results are sorted by distance and capped at 50; producer phone details are not exposed on the board.
+- `GET /web/inspections` returns `availableRequests` only for approved, active inspectors whose specialties and service radius match each open request. Results are sorted by distance and limited by the management-configured `boardLimit` (1–50, default 10); producer phone details are not exposed on the board.
+- On backend startup, legacy unaccepted auto-offers (assignment status `offered` without `volunteeredAt`) are reopened once so existing requests enter the new opportunity board; accepted and completed assignments are not changed.
 - `POST /web/inspections/requests/:id/volunteer` atomically claims an open request for the eligible inspector and creates an `offered` assignment. The inspector then selects one of the producer's time slots and confirms it through `PATCH /web/inspections/assignments/:id/decision`.
 - Expired or declined claims return the request to the open board and exclude that inspector from the same request. Assignment capacity, eligibility, request state and distance are enforced by the backend.
 - The admin panel continues to review inspector applications and submitted reports; the opportunity board itself is in `sarichain-web`.

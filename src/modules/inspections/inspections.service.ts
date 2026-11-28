@@ -191,10 +191,16 @@ export class InspectionsService implements OnModuleInit {
       .slice(0, Math.max(1, Math.min(50, Number(policy.boardLimit) || 10)))
       .map(({ request, distance }) => ({
         ...this.publicRequest(request),
+        location: {
+          city: request.location?.city,
+          province: request.location?.province,
+        },
+        locationDetails: undefined,
+        notes: undefined,
+        pesticideNotes: undefined,
+        fertilizerNotes: undefined,
         producer: request.producerSnapshot ? {
           fullName: request.producerSnapshot.fullName || 'عضو ساری‌چین',
-          city: request.producerSnapshot.city,
-          province: request.producerSnapshot.province,
         } : undefined,
         distanceKm: Math.round(distance * 10) / 10,
       }));

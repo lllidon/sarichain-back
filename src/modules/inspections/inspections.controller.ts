@@ -36,6 +36,13 @@ export class InspectionsController {
     return this.inspections.submitRequest(member._id, input);
   }
 
+  @Post('requests/:id/volunteer')
+  @Header('Cache-Control', 'private, no-store')
+  async volunteer(@Headers('authorization') authorization: string | undefined, @Param('id') id: string) {
+    const member = await this.accounts.requireMember(authorization);
+    return this.inspections.volunteerForRequest(member._id, id);
+  }
+
   @Patch('assignments/:id/decision')
   @Header('Cache-Control', 'private, no-store')
   async decide(@Headers('authorization') authorization: string | undefined, @Param('id') id: string,

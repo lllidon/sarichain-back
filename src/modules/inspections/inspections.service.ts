@@ -79,7 +79,7 @@ export class InspectionsService implements OnModuleInit {
         _id: 'default', baseKarsha: 3, perHectareKarsha: 1.5, perThousandKgKarsha: 0.25,
         typeMultipliers: { orchard: 1.15, farmland: 1, greenhouse: 1.3, nursery: 1.1 },
         historyMultiplier: 1.05, varietyMultiplier: 0.02,
-        maxActiveAssignments: 4, nearestPoolSize: 5, offerMinutes: 90, updatedAt: new Date(),
+        maxActiveAssignments: 4, boardLimit: 10, offerMinutes: 90, updatedAt: new Date(),
       },
     }, { upsert: true });
     return (await this.policies.findOne({ _id: 'default' }))!;
@@ -171,7 +171,7 @@ export class InspectionsService implements OnModuleInit {
       status: 'awaiting_inspector',
       producerMemberId: { $ne: memberId },
       rejectedInspectorIds: { $nin: [memberId] },
-    }).sort({ createdAt: -1 }).limit(300).toArray();
+    }).sort({ createdAt: -1 }).limit(500).toArray();
     const eligible: Array<{ request: any; distance: number }> = [];
     for (const request of requests) {
       if (!validCoordinates(request.location)) continue;
@@ -187,7 +187,7 @@ export class InspectionsService implements OnModuleInit {
     return eligible
       .sort((a, b) => a.distance - b.distance ||
         new Date(b.request.createdAt || 0).getTime() - new Date(a.request.createdAt || 0).getTime())
-      .slice(0, 50)
+      .slice(0, Math.max(1, Math.min(50, Number(policy.boardLimit) || 10)))
       .map(({ request, distance }) => ({
         ...this.publicRequest(request),
         producer: request.producerSnapshot ? {
@@ -592,10 +592,13 @@ export class InspectionsService implements OnModuleInit {
     return { id: requestId, status };
   }
 
-  async readPolicy() { return this.policy(); }
+  async readPolicy() {
+    const policy = await this.policy();
+    return { ...policy, boardLimit: Number(policy.boardLimit) || 10 };
+  }
 
   async savePolicy(input: Record<string, any>) {
-    const fields = ['baseKarsha', 'perHectareKarsha', 'perThousandKgKarsha', 'maxActiveAssignments', 'nearestPoolSize', 'offerMinutes'];
+    const fields = ['baseKarsha', 'perHectareKarsha', 'perThousandKgKarsha', 'maxActiveAssignments', 'boardLimit', 'offerMinutes'];
     const numeric = Object.fromEntries(fields.map(key => [key, Number(input[key])]));
     const types = ['orchard', 'farmland', 'greenhouse', 'nursery'];
     const typeMultipliers = Object.fromEntries(types.map(key => [key, Number(input.typeMultipliers?.[key])]));
@@ -606,12 +609,13 @@ export class InspectionsService implements OnModuleInit {
       Number.isFinite(Number(input.varietyMultiplier)) && Number(input.varietyMultiplier) >= 0 && Number(input.varietyMultiplier) <= 0.5 &&
       types.every(key => Number.isFinite(typeMultipliers[key]) && typeMultipliers[key] >= 0.5 && typeMultipliers[key] <= 3) &&
       Number.isInteger(numeric.maxActiveAssignments) && numeric.maxActiveAssignments >= 1 && numeric.maxActiveAssignments <= 50 &&
-      Number.isInteger(numeric.nearestPoolSize) && numeric.nearestPoolSize >= 1 && numeric.nearestPoolSize <= 10 &&
+      Number.isInteger(numeric.boardLimit) && numeric.boardLimit >= 1 && numeric.boardLimit <= 50 &&
       Number.isInteger(numeric.offerMinutes) && numeric.offerMinutes >= 5 && numeric.offerMinutes <= 1440;
     if (!valid) throw new BadRequestException('مقادیر سیاست نظارت معتبر نیستند.');
     await this.policies.updateOne({ _id: 'default' }, {
       $set: { ...numeric, typeMultipliers, historyMultiplier: Number(input.historyMultiplier),
         varietyMultiplier: Number(input.varietyMultiplier), updatedAt: new Date() },
+      $unset: { nearestPoolSize: '' },
       $setOnInsert: { createdAt: new Date() },
     }, { upsert: true });
     return this.policy();

@@ -65,14 +65,11 @@ export class DirectoryService {
       throw new BadRequestException('یک یا چند تگ وجود ندارد.');
     }
     if (input.products) {
-      const currentIds = new Set((supplier.products as unknown as Array<{ _id: Types.ObjectId }>).map(product => product._id.toString()));
+      const currentIds = new Set(((supplier.products ?? []) as unknown as Array<{ _id: Types.ObjectId }>).map(product => product._id.toString()));
       const submittedIds = new Set<string>();
       for (const product of input.products) {
         if (!isMaterialSupplierSubcategory(product.categoryId, product.subcategoryId)) {
           throw new BadRequestException('زیرگروه انتخاب‌شده با گروه محصول هم‌خوانی ندارد.');
-        }
-        if (product.imageUrl?.startsWith('/uploads/') && product.imageUrl.includes('..')) {
-          throw new BadRequestException('مسیر تصویر معتبر نیست.');
         }
         if (product._id) {
           if (!currentIds.has(product._id) || submittedIds.has(product._id)) {

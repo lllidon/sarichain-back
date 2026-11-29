@@ -37,7 +37,10 @@ export class DirectoryService {
       ...(hasProductFilter && { products: { $elemMatch: productCriteria } }),
       ...(literal && { $or: [
         { name: literal }, { contactName: literal }, { description: literal }, { phone: literal },
-        { 'products.title': literal }, { 'products.brand': literal }, { 'products.description': literal },
+        { products: { $elemMatch: {
+          ...productCriteria,
+          $or: [{ title: literal }, { brand: literal }, { description: literal }],
+        } } },
       ] }),
     };
     const [items, total] = await Promise.all([

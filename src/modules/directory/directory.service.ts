@@ -6,7 +6,7 @@ import { DirectoryQueryDto, normalizeDirectoryText, SupplierUpdateDto } from './
 import { MaterialSupplier } from './directory.schema';
 import { isMaterialSupplierSubcategory, MATERIAL_SUPPLIER_CATEGORIES } from './supplier-categories';
 
-const escaped = (value: string) => value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+const escaped = (value: string) => value.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\const escaped = (value: string) => value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');');
 const publicFields = 'name phone alternatePhone contactName province city address hours description email website tagIds products';
 
 @Injectable()

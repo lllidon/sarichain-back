@@ -74,8 +74,6 @@ flowchart TD
 
 ## Material supplier catalogue (separate from marketplace products and members)
 
-### Supplier official catalogue attachments and canonical locations
-
 - Supplier province/city values are selected from the shared `locations` module. `provinceCode` and `cityCode` are stored alongside canonical province/city names; `LocationsService.memberPlacement` validates that a selected city belongs to the selected province.
 - A supplier may have one official company catalogue attachment in `catalogAsset`, containing its managed asset URL, original display filename and detected MIME type.
 - `POST /directory/material-suppliers/assets` is management-only and accepts one PDF, JPEG, PNG or WebP file up to 15 MiB. The server detects the file type from its signature and stores bytes in `supplier_catalog_assets`, addressed by SHA-256.
@@ -91,6 +89,8 @@ flowchart TD
 - DTO whitelist/validation deliberately has no price or ordering fields. Product subcategory must belong to its selected canonical category; embedded product IDs must belong to the supplier being edited.
 - Consumers: admin management in `sarichain-panel/src/features/directory`; member-facing directory/catalogue in `sarichain-web/src/components/Directory`.
 - Existing supplier records remain compatible: missing `products` defaults to an empty list and existing profile/contact/tag fields are retained.
+
+### Supplier official catalogue attachments and canonical locations
 
 ## Producer category scope and seller-offer authorization
 

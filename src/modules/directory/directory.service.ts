@@ -2,18 +2,20 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectModel } from '@nestjs/mongoose';
 import { Error as MongooseError, Model, Types } from 'mongoose';
 import { Tag } from '../catalog/tag.schema';
-import { DirectoryQueryDto, normalizeDirectoryText, SupplierUpdateDto } from './directory.dto';
+import { LocationsService } from '../locations/locations.service';
+import { DirectoryQueryDto, normalizeDirectoryText, SupplierProductInlineDto, SupplierUpdateDto } from './directory.dto';
 import { MaterialSupplier } from './directory.schema';
 import { isMaterialSupplierSubcategory, MATERIAL_SUPPLIER_CATEGORIES } from './supplier-categories';
 
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const publicFields = 'name phone alternatePhone contactName province city address hours description email website tagIds products';
+const publicFields = 'name phone alternatePhone contactName province city provinceCode cityCode address hours description email website catalogAsset tagIds products';
 
 @Injectable()
 export class DirectoryService {
   constructor(
     @InjectModel(MaterialSupplier.name) private readonly suppliers: Model<MaterialSupplier>,
     @InjectModel(Tag.name) private readonly tags: Model<Tag>,
+    private readonly locations: LocationsService,
   ) {}
 
   categories() {
@@ -65,7 +67,9 @@ export class DirectoryService {
   }
 
   async save(input: SupplierUpdateDto, id?: string) {
-    if (Object.values(input).some(value => value === null)) throw new BadRequestException('مقدار خالی نامعتبر است.');
+    if (Object.entries(input).some(([key, value]) => value === null && key !== 'catalogAsset')) {
+      throw new BadRequestException('مقدار خالی نامعتبر است.');
+    }
     const supplier = id ? await this.suppliers.findById(id).exec() : new this.suppliers();
     if (!supplier) throw new NotFoundException('تأمین‌کننده پیدا نشد.');
     if (input.tagIds && await this.tags.countDocuments({ _id: { $in: input.tagIds } }) !== input.tagIds.length) {
@@ -87,7 +91,13 @@ export class DirectoryService {
       }
     }
     const changes = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
-    supplier.set(changes);
+    const placement = await this.locations.memberPlacement({
+      province: input.province,
+      city: input.city,
+      provinceCode: input.provinceCode,
+      cityCode: input.cityCode,
+    }, supplier);
+    supplier.set({ ...changes, ...placement });
     if (supplier.positiveFeedbackCount > supplier.feedbackCount) throw new BadRequestException('تعداد بازخورد مثبت از کل بازخورد بیشتر است.');
     supplier.feedbackScore = (supplier.positiveFeedbackCount + 2) / (supplier.feedbackCount + 4);
     try {
@@ -95,6 +105,29 @@ export class DirectoryService {
     } catch (error) {
       if (error instanceof MongooseError.ValidationError) throw new BadRequestException('اطلاعات تأمین‌کننده معتبر نیست.');
       if (error instanceof MongooseError.VersionError) throw new ConflictException('رکورد تغییر کرده است. فهرست را دوباره باز کنید.');
+      throw error;
+    }
+  }
+
+  async updateProduct(id: string, productId: string, input: SupplierProductInlineDto) {
+    if (!isMaterialSupplierSubcategory(input.categoryId, input.subcategoryId)) {
+      throw new BadRequestException('زیرگروه انتخاب‌شده با گروه محصول هم‌خوانی ندارد.');
+    }
+    const supplier = await this.suppliers.findById(id).exec();
+    if (!supplier) throw new NotFoundException('تأمین‌کننده پیدا نشد.');
+    const product = ((supplier.products ?? []) as unknown as Array<{
+      _id: Types.ObjectId; title: string; categoryId: string; subcategoryId: string;
+    }>).find(item => item._id.toString() === productId);
+    if (!product) throw new NotFoundException('محصول متعلق به این تأمین‌کننده نیست.');
+    product.title = input.title;
+    product.categoryId = input.categoryId;
+    product.subcategoryId = input.subcategoryId;
+    try {
+      await supplier.save();
+      return product;
+    } catch (error) {
+      if (error instanceof MongooseError.ValidationError) throw new BadRequestException('اطلاعات محصول معتبر نیست.');
+      if (error instanceof MongooseError.VersionError) throw new ConflictException('اطلاعات تغییر کرده است؛ دوباره تلاش کنید.');
       throw error;
     }
   }

@@ -72,6 +72,26 @@ flowchart TD
 - Directory material suppliers are not producer offers and do not represent an order/quote workflow.
 - Organization access scope is separate from a member's marketplace capabilities.
 
+## Material supplier catalogue (separate from marketplace products and members)
+
+- Supplier province/city values are selected from the shared `locations` module. `provinceCode` and `cityCode` are stored alongside canonical province/city names; `LocationsService.memberPlacement` validates that a selected city belongs to the selected province.
+- A supplier may have one official company catalogue attachment in `catalogAsset`, containing its managed asset URL, original display filename and detected MIME type.
+- `POST /directory/material-suppliers/assets` is management-only and accepts one PDF, JPEG, PNG or WebP file up to 15 MiB. The server detects the file type from its signature and stores bytes in `supplier_catalog_assets`, addressed by SHA-256.
+- `GET /directory/material-suppliers/assets/:id` requires an access token. Member-facing clients must forward the signed-in member token when fetching the PDF/image; do not expose the raw asset collection anonymously.
+- `PATCH /directory/material-suppliers/:id/products/:productId` updates the product title/category/subcategory inline. It validates the embedded product belongs to the supplier and that the selected subcategory belongs to the selected category.
+
+
+- The directory is a distinct domain stored in the `material_suppliers` collection. Supplier organizations are not producer accounts, marketplace sellers, customers, product records or offers.
+- Each supplier record owns an embedded `products` catalogue. Entries contain a title, canonical category/subcategory IDs, optional brand, description and image URL, plus publication and display priority. There is intentionally no price, stock, cart, order, quote or checkout field.
+- `src/modules/directory/supplier-categories.ts` is the single canonical taxonomy returned by `GET /directory/material-suppliers/categories`. It covers crop protection, fertilizers and plant nutrition, seeds/seedlings/saplings, irrigation and water transfer, machinery/implements, greenhouse equipment, general tools/safety, and livestock/poultry equipment.
+- `GET /directory/material-suppliers` is authenticated for member privacy and returns published suppliers and active products only. Category/subcategory, city, province and text filters are supported. Supplier contact details are therefore visible to signed-in members, not anonymous visitors.
+- Management-only `POST /directory/material-suppliers`, `PATCH /directory/material-suppliers/:id`, and `GET /directory/material-suppliers/manage` manage supplier profiles and their embedded catalogue. Product images reuse the managed `/web/catalog-images/:id` image store.
+- DTO whitelist/validation deliberately has no price or ordering fields. Product subcategory must belong to its selected canonical category; embedded product IDs must belong to the supplier being edited.
+- Consumers: admin management in `sarichain-panel/src/features/directory`; member-facing directory/catalogue in `sarichain-web/src/components/Directory`.
+- Existing supplier records remain compatible: missing `products` defaults to an empty list and existing profile/contact/tag fields are retained.
+
+### Supplier official catalogue attachments and canonical locations
+
 ## Producer category scope and seller-offer authorization
 
 - Marketplace producer permissions are stored on the member as `allowedProductCategoryIds: string[]` in `src/modules/members/member.schemas.ts`. The member profile exposes this field to the website.

@@ -18,13 +18,21 @@ export class MaterialSupplierProduct {
 
 export const MaterialSupplierProductSchema = SchemaFactory.createForClass(MaterialSupplierProduct);
 
+@Schema({ _id: false, strict: 'throw' })
+export class MaterialSupplierCatalogAsset {
+  @Prop({ required: true, trim: true, maxlength: 120 }) url!: string;
+  @Prop({ required: true, trim: true, maxlength: 180 }) fileName!: string;
+  @Prop({ required: true, enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] }) mimeType!: string;
+}
+export const MaterialSupplierCatalogAssetSchema = SchemaFactory.createForClass(MaterialSupplierCatalogAsset);
+
 @Schema({ collection: 'material_suppliers', timestamps: true, strict: 'throw', optimisticConcurrency: true })
 export class MaterialSupplier {
   @Prop({ required: true, trim: true, maxlength: 160 }) name!: string;
   @Prop({ trim: true, maxlength: 120 }) contactName?: string;
   @Prop({ trim: true, match: /^\d{1,10}$/ }) provinceCode?: string;
   @Prop({ trim: true, match: /^\d{1,10}$/ }) cityCode?: string;
-  @Prop({ type: { url: { type: String, trim: true, maxlength: 120 }, fileName: { type: String, trim: true, maxlength: 180 }, mimeType: { type: String, enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] } }, _id: false }) catalogAsset?: { url: string; fileName: string; mimeType: string };
+  @Prop({ type: MaterialSupplierCatalogAssetSchema }) catalogAsset?: MaterialSupplierCatalogAsset;
   @Prop({ required: true }) phone!: string;
   @Prop() alternatePhone?: string;
   @Prop({ trim: true, lowercase: true }) email?: string;

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, ClientSession, Types } from 'mongoose';
+import { runWithOptionalTransaction } from '../../database/transactions';
 
 const ANNUAL_DECAY_RATE = 0.002;
 const PRECISION = 100_000_000;
@@ -71,19 +72,8 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
     return this.readPolicy();
   }
 
-  private async inTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
-    const session = await this.connection.startSession();
-    try {
-      let result!: T;
-      await session.withTransaction(async () => { result = await work(session); });
-      return result;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      if (/Transaction numbers are only allowed|replica set|does not support transactions|mongos/i.test(message)) {
-        throw new ConflictException('برای ثبت امن دفتر کل کارسا، MongoDB باید به‌صورت Replica Set اجرا شود. داده‌ای تغییر نکرده است.');
-      }
-      throw error;
-    } finally { await session.endSession(); }
+  private async inTransaction<T>(work: (session: ClientSession | undefined) => Promise<T>): Promise<T> {
+    return runWithOptionalTransaction(this.connection, work);
   }
 
   async credit(memberId: string, amount: number, options: { reason: string; actor?: string; idempotencyKey: string; kind?: string; markOnboarding?: boolean }) {

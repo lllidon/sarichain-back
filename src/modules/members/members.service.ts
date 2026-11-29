@@ -278,7 +278,7 @@ export class MembersService {
           _id: memberId,
           ...(changedPhone && { phone: existing.phone ?? { $exists: false } }),
           ...(access?.role === 'admin' && { branchId: access.branchId }),
-          ...(external && { __v: existing.__v ?? 0 }),
+          ...(external && { __v: existing.__v === undefined ? { $exists: false } : existing.__v }),
         };
         const updated = await model.findOneAndUpdate(match, { $set: data, ...(external && { $inc: { __v: 1 } }) }, {
           returnDocument: 'after', runValidators: true,

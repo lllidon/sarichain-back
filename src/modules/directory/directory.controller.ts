@@ -13,6 +13,12 @@ import { DirectoryService } from './directory.service';
 export class DirectoryController {
   constructor(private readonly directory: DirectoryService) {}
 
+  @Get('categories')
+  @Header('Cache-Control', 'private, max-age=300, stale-while-revalidate=600')
+  categories() {
+    return this.directory.categories();
+  }
+
   @Get()
   @Header('Cache-Control', 'private, no-store')
   list(@Query() query: DirectoryQueryDto) {

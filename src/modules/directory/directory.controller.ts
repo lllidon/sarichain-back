@@ -51,7 +51,7 @@ export class DirectoryController {
     const id = createHash('sha256').update(file.buffer).digest('hex');
     const extension = type === 'application/pdf' ? 'pdf' : type.slice('image/'.length);
     const safeName = (file.originalname || 'company-catalog.' + extension)
-      .normalize('NFKC').replace(/[\\u0000-\\u001f\\u007f/\\\\]/g, '').trim().slice(0, 180) || 'company-catalog.' + extension;
+      .normalize('NFKC').replace(/[\u0000-\u001f\u007f/\\]/g, '').trim().slice(0, 180) || 'company-catalog.' + extension;
     await this.assets.updateOne(
       { _id: id },
       { $setOnInsert: { type, fileName: safeName, data: new mongo.Binary(file.buffer) } },

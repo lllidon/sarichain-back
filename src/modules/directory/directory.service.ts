@@ -46,14 +46,18 @@ export class DirectoryService {
         .populate('tagIds', 'name').lean().exec(),
       this.suppliers.countDocuments(filter).exec(),
     ]);
-    const visibleItems = items.map(supplier => ({
-      ...supplier,
-      products: (supplier.products ?? [])
+    const visibleItems = items.map(supplier => {
+      const supplierMatchesSearch = Boolean(search && [supplier.name, supplier.contactName, supplier.description, supplier.phone]
+        .some(value => value && literal?.test(value)));
+      const products = (supplier.products ?? [])
         .filter(product => manage || product.isActive)
         .filter(product => !query.categoryId || product.categoryId === query.categoryId)
         .filter(product => !query.subcategoryId || product.subcategoryId === query.subcategoryId)
-        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)),
-    }));
+        .filter(product => !literal || supplierMatchesSearch ||
+          [product.title, product.brand, product.description].some(value => value && literal.test(value)))
+        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+      return { ...supplier, products };
+    });
     return { items: visibleItems, total, page: query.page, limit: query.limit };
   }
 

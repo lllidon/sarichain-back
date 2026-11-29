@@ -122,6 +122,7 @@ export class DirectoryService {
     product.title = input.title;
     product.categoryId = input.categoryId;
     product.subcategoryId = input.subcategoryId;
+    supplier.markModified('products');
     try {
       await supplier.save();
       return product;

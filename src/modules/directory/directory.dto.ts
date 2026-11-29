@@ -30,7 +30,7 @@ export class SupplierProductDto {
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @MaxLength(100) brand?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) description?: string;
   @ApiPropertyOptional() @ValidateIf((_, value) => value !== undefined && value !== '') @Transform(trim)
-  @IsString() @MaxLength(2048) @Matches(/^(https?:\/\/[^\s]+|\/uploads\/[A-Za-z0-9/_\-.]+)$/i) imageUrl?: string;
+  @IsString() @MaxLength(2048) @Matches(/^(https?:\/\/[^\s]+|\/web\/catalog-images\/[a-f0-9]{64})$/i) imageUrl?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(100) priority?: number;
 }

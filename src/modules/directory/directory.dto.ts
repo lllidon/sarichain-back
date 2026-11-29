@@ -35,11 +35,27 @@ export class SupplierProductDto {
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(100) priority?: number;
 }
 
+export class SupplierCatalogAssetDto {
+  @ApiProperty() @IsString() @Matches(/^\\/directory\\/material-suppliers\\/assets\\/[a-f0-9]{64}$/i) url!: string;
+  @ApiProperty() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(180) fileName!: string;
+  @ApiProperty({ enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] })
+  @IsIn(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']) mimeType!: string;
+}
+
+export class SupplierProductInlineDto {
+  @ApiProperty() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(160) title!: string;
+  @ApiProperty({ enum: categoryIds }) @IsIn(categoryIds) categoryId!: string;
+  @ApiProperty({ enum: subcategoryIds }) @IsIn(subcategoryIds) subcategoryId!: string;
+}
+
 export class SupplierDto {
   @ApiProperty() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(160) name!: string;
   @ApiProperty() @Transform(contactNumber) @Matches(/^\+?[0-9]{7,15}$/) phone!: string;
   @ApiProperty() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(100) province!: string;
   @ApiProperty() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(100) city!: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(/^\\d{1,10}$/) provinceCode?: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(/^\\d{1,10}$/) cityCode?: string;
+  @ApiPropertyOptional({ type: SupplierCatalogAssetDto }) @IsOptional() @ValidateNested() @Type(() => SupplierCatalogAssetDto) catalogAsset?: SupplierCatalogAssetDto;
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @MaxLength(120) contactName?: string;
   @ApiPropertyOptional() @ValidateIf((_, value) => value !== undefined && value !== '') @Transform(contactNumber) @Matches(/^\+?[0-9]{7,15}$/) alternatePhone?: string;
   @ApiPropertyOptional() @ValidateIf((_, value) => value !== undefined && value !== '') @IsEmail() @MaxLength(254) email?: string;

@@ -21,10 +21,16 @@ export function validateEnvironment(env: Record<string, unknown>) {
     throw new Error('MONGODB_URI must use the mongodb:// or mongodb+srv:// scheme.');
   }
 
+  const mongoMode = env.MONGODB_MODE === undefined ? 'auto'
+    : typeof env.MONGODB_MODE === 'string' ? env.MONGODB_MODE.trim().toLowerCase() : '';
+  if (!['auto', 'standalone', 'replica'].includes(mongoMode)) {
+    throw new Error('MONGODB_MODE must be auto, standalone, or replica.');
+  }
+
   const port = Number(env.PORT ?? 3001);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer between 1 and 65535.');
   }
 
-  return { ...env, JWT_SECRET: secret, MONGODB_URI: uri, PORT: port };
+  return { ...env, JWT_SECRET: secret, MONGODB_URI: uri, MONGODB_MODE: mongoMode, PORT: port };
 }

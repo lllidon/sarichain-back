@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { Connection, Types } from 'mongoose';
+import { ClientSession, Connection, Types } from 'mongoose';
+import { runWithOptionalTransaction } from '../../database/transactions';
 
 type Actor = { id: Types.ObjectId | string; type: 'member' | 'system' | 'accounting' };
 const STAGING_WAREHOUSE_ID = 'ACCOUNTING_STAGING';
@@ -88,7 +89,7 @@ export class InventoryWorkflowService {
       .sort({ productId: 1 }).toArray();
   }
 
-  private async log(session: any, input: {
+  private async log(session: ClientSession | undefined, input: {
     orderId: string; stage: string; status: 'started' | 'succeeded' | 'failed';
     actor: Actor; correlationId: string; details?: Record<string, unknown>; error?: string;
   }) {
@@ -102,10 +103,9 @@ export class InventoryWorkflowService {
 
   async stageOrder(orderId: string, actor: Actor, correlationId: string) {
     await this.ensureIndexes();
-    const session = await this.connection.startSession();
     try {
+      return await runWithOptionalTransaction(this.connection, async session => {
       let result: any;
-      await session.withTransaction(async () => {
         const order = await this.db.collection<any>('orders').findOne({ _id: orderId }, { session });
         if (!order) throw new NotFoundException('سفارش پیدا نشد.');
         if (!['pending', 'confirmed', 'awaiting_inventory'].includes(String(order.status))) {
@@ -115,7 +115,7 @@ export class InventoryWorkflowService {
         if (existing.length) {
           if (existing.every(row => row.status === 'staged')) {
             result = { orderId, status: 'staged', idempotent: true };
-            return;
+            return result;
           }
           throw new ConflictException('برای این سفارش رزرو یا انتقال نیمه‌تمام وجود دارد؛ ابتدا مغایرت‌یابی کنید.');
         }
@@ -167,24 +167,23 @@ export class InventoryWorkflowService {
         await this.db.collection<any>('orders').updateOne({ _id: orderId }, { $set: { inventoryStatus: 'staged', updatedAt: new Date() } }, { session });
         await this.log(session, { orderId, stage: 'inventory.seller_stock_reservation.completed', status: 'succeeded', actor, correlationId, details: { stagingWarehouseId: STAGING_WAREHOUSE_ID, itemCount: items.length } });
         result = { orderId, status: 'staged', stagingWarehouseId: STAGING_WAREHOUSE_ID, itemCount: items.length };
-      });
       return result;
+      });
     } catch (error: any) {
       await this.db.collection<any>('orderProcessingLogs').insertOne({
         orderId, stage: 'inventory.seller_stock_reservation.failed', status: 'failed', actor, correlationId,
         error: String(error?.message ?? error), occurredAt: new Date(), schemaVersion: 1,
       }).catch(() => undefined);
       throw error;
-    } finally { await session.endSession(); }
+    }
   }
 
   async releaseStagedOrder(orderId: string, reason: string, actor: Actor, correlationId: string) {
     if (!reason?.trim()) throw new BadRequestException('علت آزادسازی رزرو الزامی است.');
     await this.ensureIndexes();
-    const session = await this.connection.startSession();
     try {
+      return await runWithOptionalTransaction(this.connection, async session => {
       let result: any;
-      await session.withTransaction(async () => {
         const order = await this.db.collection<any>('orders').findOne({ _id: orderId }, { session });
         if (!order) throw new NotFoundException('سفارش پیدا نشد.');
         if (order.inventoryStatus === 'posted_to_accounting') {
@@ -194,7 +193,7 @@ export class InventoryWorkflowService {
         if (!rows.length) {
           if (order.inventoryStatus === 'released' || order.inventoryStatus === 'not_reserved') {
             result = { orderId, status: order.inventoryStatus, idempotent: true };
-            return;
+            return result;
           }
           throw new ConflictException('رزرو فعال برای این سفارش پیدا نشد.');
         }
@@ -230,24 +229,23 @@ export class InventoryWorkflowService {
           { $set: { inventoryStatus: 'released', updatedAt: new Date() } }, { session });
         await this.log(session, { orderId, stage: 'inventory.reservation_release.completed', status: 'succeeded', actor, correlationId, details: { reason, lineCount: rows.length } });
         result = { orderId, status: 'released', lineCount: rows.length };
-      });
       return result;
+      });
     } catch (error: any) {
       await this.db.collection<any>('orderProcessingLogs').insertOne({
         orderId, stage: 'inventory.reservation_release.failed', status: 'failed', actor, correlationId,
         error: String(error?.message ?? error), occurredAt: new Date(), schemaVersion: 1,
       }).catch(() => undefined);
       throw error;
-    } finally { await session.endSession(); }
+    }
   }
 
   async confirmAccountingPosting(orderId: string, externalDocumentId: string, actor: Actor, correlationId: string) {
     if (!externalDocumentId?.trim()) throw new BadRequestException('شناسه سند حسابداری الزامی است.');
     await this.ensureIndexes();
-    const session = await this.connection.startSession();
     try {
+      return await runWithOptionalTransaction(this.connection, async session => {
       let result: any;
-      await session.withTransaction(async () => {
         const orders = this.db.collection<any>('orders');
         const order = await orders.findOne({ _id: orderId }, { session });
         if (!order) throw new NotFoundException('سفارش پیدا نشد.');
@@ -255,7 +253,7 @@ export class InventoryWorkflowService {
         if (meta?.accounting?.syncStatus === 'synced') {
           if (meta.accounting.externalDocumentId !== externalDocumentId) throw new ConflictException('این سفارش قبلاً با سند حسابداری دیگری ثبت شده است.');
           result = { orderId, status: 'posted', idempotent: true };
-          return;
+          return result;
         }
         const reservations = await this.db.collection<any>('inventoryReservations').find({ orderId, status: 'staged' }, { session }).toArray();
         if (!reservations.length) throw new ConflictException('سفارش در انبار واسط موجودی قابل ثبت ندارد.');
@@ -298,16 +296,14 @@ export class InventoryWorkflowService {
         await orders.updateOne({ _id: orderId }, { $set: { inventoryStatus: 'posted_to_accounting', updatedAt: new Date() } }, { session });
         await this.log(session, { orderId, stage: 'accounting.posting.completed', status: 'succeeded', actor, correlationId, details: { externalDocumentId, lineCount: reservations.length } });
         result = { orderId, status: 'posted', externalDocumentId };
-      });
       return result;
+      });
     } catch (error: any) {
       await this.db.collection<any>('orderProcessingLogs').insertOne({
         orderId, stage: 'accounting.posting.failed', status: 'failed', actor, correlationId,
         error: String(error?.message ?? error), occurredAt: new Date(), schemaVersion: 1,
       }).catch(() => undefined);
       throw error;
-    } finally {
-      await session.endSession();
     }
   }
 

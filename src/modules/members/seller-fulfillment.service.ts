@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
+import { runWithOptionalTransaction } from '../../database/transactions';
 
 const SELLER_STATES = ['pending', 'accepted', 'preparing', 'ready', 'handed_over'] as const;
 type SellerState = typeof SELLER_STATES[number];
@@ -88,10 +89,8 @@ export class SellerFulfillmentService {
     const sellerId = String(memberId);
     const collection = this.db.collection<any>('sellerOrderFulfillments');
     await collection.createIndex({ orderId: 1, sellerId: 1 }, { unique: true, name: 'uq_seller_fulfillment_order_seller' });
-    const session = await this.connection.startSession();
-    try {
+    return await runWithOptionalTransaction(this.connection, async session => {
       let response: any;
-      await session.withTransaction(async () => {
         const ownedLines = await this.db.collection<any>('orderItems').countDocuments({ orderId, sellerId }, { session });
         if (!ownedLines) throw new NotFoundException('این سفارش برای حساب شما ثبت نشده است.');
         const order = await this.db.collection<any>('orders').findOne({ _id: orderId }, { session });
@@ -107,7 +106,7 @@ export class SellerFulfillmentService {
         const previous: SellerState = SELLER_STATES.includes(current?.status) ? current.status : 'pending';
         if (previous === target) {
           response = { orderId, status: previous, statusLabel: LABELS[previous], idempotent: true };
-          return;
+          return response;
         }
         if (NEXT[previous] !== target) throw new ConflictException('ترتیب مراحل پردازش رعایت نشده است؛ ابتدا مرحله قبلی را تکمیل کنید.');
         const now = new Date();
@@ -122,10 +121,7 @@ export class SellerFulfillmentService {
           occurredAt: now, schemaVersion: 1,
         }, { session });
         response = { orderId, status: target, statusLabel: LABELS[target as SellerState], updatedAt: now };
-      });
       return response;
-    } finally {
-      await session.endSession();
-    }
+    });
   }
 }

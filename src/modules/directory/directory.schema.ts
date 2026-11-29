@@ -44,4 +44,3 @@ export const MaterialSupplierSchema = SchemaFactory.createForClass(MaterialSuppl
 MaterialSupplierSchema.index({ isActive: 1, priority: -1, feedbackScore: -1, feedbackCount: -1, _id: 1 });
 MaterialSupplierSchema.index({ tagIds: 1, isActive: 1 });
 MaterialSupplierSchema.index({ isActive: 1, 'products.isActive': 1, 'products.categoryId': 1, 'products.subcategoryId': 1 });
-MaterialSupplierSchema.index({ name: 'text', 'products.title': 'text', 'products.brand': 'text' });

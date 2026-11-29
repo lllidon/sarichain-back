@@ -50,8 +50,10 @@ export class DirectoryController {
     if (!type) throw new BadRequestException('فقط فایل PDF یا تصویر JPEG، PNG و WebP پذیرفته می‌شود.');
     const id = createHash('sha256').update(file.buffer).digest('hex');
     const extension = type === 'application/pdf' ? 'pdf' : type.slice('image/'.length);
-    const safeName = (file.originalname || 'company-catalog.' + extension)
-      .normalize('NFKC').replace(/[\u0000-\u001f\u007f\/\\]/g, '').trim().slice(0, 180) || 'company-catalog.' + extension;
+    const rawName = (file.originalname || 'company-catalog')
+      .normalize('NFKC').replace(/[\u0000-\u001f\u007f\/\\]/g, '').trim();
+    const baseName = (rawName.replace(/\.[^.]*$/, '').trim() || 'company-catalog').slice(0, 160);
+    const safeName = baseName + '.' + extension;
     await this.assets.updateOne(
       { _id: id },
       { $setOnInsert: { type, fileName: safeName, data: new mongo.Binary(file.buffer) } },

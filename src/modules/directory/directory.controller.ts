@@ -4,7 +4,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { createHash } from 'node:crypto';
 import { Connection, mongo, isObjectIdOrHexString } from 'mongoose';
-import { AccessTokenGuard } from '../auth/access-token.guard';
+import { DirectoryAccessGuard } from './directory-access.guard';
 import { AdminGuard } from '../auth/admin.guard';
 import { DirectoryQueryDto, SupplierDto, SupplierProductInlineDto, SupplierUpdateDto } from './directory.dto';
 import { DirectoryService } from './directory.service';
@@ -20,7 +20,7 @@ const detectCatalogAssetType = (data: Buffer) => {
 
 @ApiTags('material-suppliers')
 @ApiBearerAuth()
-@UseGuards(AccessTokenGuard)
+@UseGuards(DirectoryAccessGuard)
 @Controller('directory/material-suppliers')
 export class DirectoryController {
   constructor(

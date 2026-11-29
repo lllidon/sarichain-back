@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { AccessRequest } from '../auth/access';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { MarketplaceAccounts } from '../members/marketplace-account.service';
@@ -17,6 +17,9 @@ export class DirectoryAccessGuard implements CanActivate {
 
     try {
       const member = await this.marketplace.requireMember(request.headers.authorization);
+      if (!member.producerType || member.sellerReview?.status !== 'approved') {
+        throw new ForbiddenException('دسترسی بانک تأمین‌کنندگان فقط برای تولیدکنندگان تأییدشده فعال است.');
+      }
       const id = member._id.toString();
       request.userId = id;
       request.access = { id, role: 'client', name: member.fullName };

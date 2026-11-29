@@ -22,6 +22,9 @@ export const MaterialSupplierProductSchema = SchemaFactory.createForClass(Materi
 export class MaterialSupplier {
   @Prop({ required: true, trim: true, maxlength: 160 }) name!: string;
   @Prop({ trim: true, maxlength: 120 }) contactName?: string;
+  @Prop({ trim: true, match: /^\\d{1,10}$/ }) provinceCode?: string;
+  @Prop({ trim: true, match: /^\\d{1,10}$/ }) cityCode?: string;
+  @Prop({ type: { url: { type: String, trim: true, maxlength: 120 }, fileName: { type: String, trim: true, maxlength: 180 }, mimeType: { type: String, enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] } }, _id: false }) catalogAsset?: { url: string; fileName: string; mimeType: string };
   @Prop({ required: true }) phone!: string;
   @Prop() alternatePhone?: string;
   @Prop({ trim: true, lowercase: true }) email?: string;

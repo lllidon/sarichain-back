@@ -43,7 +43,8 @@ function localWeekday(dateString: string) {
 function zonedDateTime(dateString: string, time: string) {
   const [year, month, day] = dateString.split('-').map(Number);
   const [hour, minute] = time.split(':').map(Number);
-  let result = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  const targetUtc = Date.UTC(year, month - 1, day, hour, minute);
+  let result = new Date(targetUtc);
   for (let attempt = 0; attempt < 3; attempt++) {
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -51,7 +52,7 @@ function zonedDateTime(dateString: string, time: string) {
     }).formatToParts(result);
     const values = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
     const representedAsUtc = Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second);
-    result = new Date(result.getTime() - (representedAsUtc - result.getTime()));
+    result = new Date(targetUtc - (representedAsUtc - result.getTime()));
   }
   return result;
 }
@@ -191,7 +192,7 @@ export class WeeklyBasketSubscriptionService {
 
   async read(memberId: Types.ObjectId) {
     await this.ensureIndexes();
-    const subscription = await this.subscriptions.findOne({ memberId, status: { $ne: 'cancelled' } }, { sort: { updatedAt: -1 } });
+    const subscription = await this.subscriptions.findOne({ memberId }, { sort: { updatedAt: -1 } });
     if (!subscription) return { subscription: null, occurrences: [] };
     const occurrences = await this.occurrences.find({
       subscriptionId: subscription._id, deliveryAt: { $gte: new Date(Date.now() - 7 * 86400000) },

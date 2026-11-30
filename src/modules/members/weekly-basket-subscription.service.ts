@@ -462,10 +462,10 @@ export class WeeklyBasketSubscriptionService {
     if (typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date)) {
       filter.deliveryDate = query.date;
     }
-    if (typeof query.from === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(query.from)) {
+    if (typeof query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.from)) {
       filter.deliveryDate = { ...(filter.deliveryDate && typeof filter.deliveryDate === 'string' ? { $eq: filter.deliveryDate } : {}), $gte: query.from };
     }
-    if (typeof query.to === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(query.to)) {
+    if (typeof query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.to)) {
       filter.deliveryDate = { ...(typeof filter.deliveryDate === 'object' ? filter.deliveryDate : {}), $lte: query.to };
     }
     const [items, total] = await Promise.all([
@@ -485,7 +485,7 @@ export class WeeklyBasketSubscriptionService {
   async adminRescheduleOccurrence(id: string, deliveryDate: string, deliveryTime: string) {
     await this.ensureIndexes();
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('شناسه نوبت معتبر نیست.');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(deliveryDate)) throw new BadRequestException('تاریخ تحویل معتبر نیست.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) throw new BadRequestException('تاریخ تحویل معتبر نیست.');
     if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(deliveryTime)) throw new BadRequestException('ساعت تحویل معتبر نیست.');
     const now = new Date();
     const occurrenceId = new Types.ObjectId(id);
@@ -524,7 +524,7 @@ export class WeeklyBasketSubscriptionService {
 
   async adminAggregation(date: string) {
     await this.ensureIndexes();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new BadRequestException('تاریخ تجمیع معتبر نیست.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('تاریخ تجمیع معتبر نیست.');
     const occurrences = await this.occurrences.find({
       deliveryDate: date, status: 'order_created', orderId: { $type: 'string' },
     }).toArray();

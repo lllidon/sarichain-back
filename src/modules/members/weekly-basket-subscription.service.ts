@@ -108,6 +108,8 @@ export class WeeklyBasketSubscriptionService {
         unique: true, name: 'uq_weekly_occurrence_subscription_delivery',
       }),
       this.occurrences.createIndex({ status: 1, cancellationDeadline: 1 }, { name: 'ix_weekly_occurrence_status_deadline' }),
+      this.occurrences.createIndex({ status: 1, orderGenerationAt: 1, leaseUntil: 1 }, { name: 'ix_weekly_occurrence_worker_due' }),
+      this.occurrences.createIndex({ subscriptionId: 1, sequence: 1 }, { unique: true, name: 'uq_weekly_occurrence_subscription_sequence' }),
       this.occurrences.createIndex({ memberId: 1, deliveryAt: 1 }, { name: 'ix_weekly_occurrence_member_delivery' }),
       this.occurrences.createIndex({ orderId: 1 }, {
         unique: true, sparse: true, name: 'uq_weekly_occurrence_order',
@@ -165,6 +167,9 @@ export class WeeklyBasketSubscriptionService {
         cancellationDeadline,
         status: 'scheduled',
         orderId: null,
+        requestId: null,
+        leaseOwner: null,
+        leaseUntil: null,
         attempts: 0,
         lastError: null,
         basketRevision: null,
@@ -224,7 +229,13 @@ export class WeeklyBasketSubscriptionService {
       startedAt: now, pausedAt: null, cancelledAt: null,
       createdAt: now, updatedAt: now, schemaVersion: 1,
     };
-    const result = await this.subscriptions.insertOne(document);
+    let result;
+    try {
+      result = await this.subscriptions.insertOne(document);
+    } catch (error: any) {
+      if (error?.code === 11000) throw new ConflictException('برای این حساب یک اشتراک فعال وجود دارد.');
+      throw error;
+    }
     const saved = { ...document, _id: result.insertedId };
     await this.refreshOccurrences(saved, now);
     return this.read(member._id);

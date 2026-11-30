@@ -32,7 +32,10 @@ export class MarketplaceAccounts {
   async login({ phone, password }: MarketplaceLoginDto) {
     const demoLogin = process.env.SEED_MARKETPLACE_DEMO === 'true' && process.env.NODE_ENV !== 'production' &&
       ['+989214234099', '+989112244099'].includes(phone);
-    if (password.length < 8 && !demoLogin) throw new UnauthorizedException();
+    if (password.length < 8 && !demoLogin) {
+      await this.writeLoginAudit('login_failed');
+      throw new UnauthorizedException();
+    }
     const member = await this.members.findOne({ phone }).select('+passwordHash').exec();
     if (!member || !await verifyPassword(password, member.passwordHash)) {
       await this.writeLoginAudit('login_failed');

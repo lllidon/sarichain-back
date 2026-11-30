@@ -119,7 +119,7 @@ export class VisitorTrackingService implements OnModuleInit {
         $setOnInsert: {
           _id: input.visitorId, visitorId: input.visitorId, actorType,
           ...(memberId && { memberId }),
-          firstSeenAt: now, ...(!memberId && { lastSeenAt: now }), createdAt: now, sessionCount: 1,
+          firstSeenAt: now, ...(!memberId && { lastSeenAt: now }), createdAt: now,
         },
         ...(memberId ? { $set: { lastSeenAt: now } } : {}),
       },

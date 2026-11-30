@@ -118,6 +118,7 @@ export class WeeklyBasketSubscriptionService {
       this.occurrences.createIndex({ status: 1, orderGenerationAt: 1, leaseUntil: 1 }, { name: 'ix_weekly_occurrence_worker_due' }),
       this.occurrences.createIndex({ subscriptionId: 1, sequence: 1 }, { unique: true, name: 'uq_weekly_occurrence_subscription_sequence' }),
       this.occurrences.createIndex({ memberId: 1, deliveryAt: 1 }, { name: 'ix_weekly_occurrence_member_delivery' }),
+      this.occurrences.createIndex({ deliveryDate: 1, status: 1, orderId: 1 }, { name: 'ix_weekly_occurrence_daily_aggregation' }),
       this.occurrences.createIndex({ orderId: 1 }, {
         unique: true, sparse: true, name: 'uq_weekly_occurrence_order',
       }),

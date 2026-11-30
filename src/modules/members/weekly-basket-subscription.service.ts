@@ -372,7 +372,7 @@ export class WeeklyBasketSubscriptionService {
       const key = String(line.productId) + ':' + String(line.unitId ?? '');
       const current = grouped.get(key) ?? {
         productId: String(line.productId), name: line.name, unitId: line.unitId ?? null,
-        unitName: line.unitName ?? null, quantity: 0, orderCount: 0,
+        unitName: line.unitName ?? null, quantity: 0, orderIds: new Set<string>(),
       };
       current.quantity += Number(line.quantity ?? 0);
       current.orderIds.add(String(line.orderId));

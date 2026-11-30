@@ -12,7 +12,6 @@ export class VisitorEventDto extends StartVisitorSessionDto {
   eventName!: TrackingEventName;
   @IsOptional() @IsDateString() occurredAt?: string;
   @IsOptional() @IsString() @MaxLength(300) @Matches(/^\/[^?#\s]{0,299}$/) pagePath?: string;
-  @IsOptional() @IsString() @MaxLength(300) @Matches(/^\/[^?#\s]{0,299}$/) referrerPath?: string;
   @IsOptional() @IsInt() @Min(0) @Max(300000) durationMs?: number;
   @IsOptional() @IsObject() properties?: Record<string, unknown>;
 }

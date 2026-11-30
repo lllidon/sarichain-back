@@ -111,7 +111,7 @@ export class VisitorTrackingService implements OnModuleInit {
         ...(memberId && { memberId, device: userAgentSummary(userAgent) }),
         startedAt: now, createdAt: now,
         ...(memberId && { activeDurationMs: 0, pageViewsCount: 0 }),
-      }, ...(memberId ? { $set: { lastSeenAt: now } } : {}) },
+      }, $set: { lastSeenAt: now } },
       { upsert: true },
     );
     await this.visitors.updateOne(
@@ -120,9 +120,9 @@ export class VisitorTrackingService implements OnModuleInit {
         $setOnInsert: {
           _id: input.visitorId, visitorId: input.visitorId, actorType,
           ...(memberId && { memberId }),
-          firstSeenAt: now, ...(!memberId && { lastSeenAt: now }), createdAt: now,
+          firstSeenAt: now, lastSeenAt: now, createdAt: now,
         },
-        ...(memberId ? { $set: { lastSeenAt: now } } : {}),
+        $set: { lastSeenAt: now },
       },
       { upsert: true },
     );

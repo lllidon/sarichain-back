@@ -10,8 +10,8 @@ export class VisitorEventDto extends StartVisitorSessionDto {
   @IsIn(['page_view','page_engagement','view_item','view_category','search','cart_add','cart_reduce','cart_remove','cart_quantity_change','cart_clear','weekly_basket_add','weekly_basket_remove','weekly_basket_quantity_change','weekly_basket_clear','checkout_started','order_created'])
   eventName!: TrackingEventName;
   @IsOptional() @IsDateString() occurredAt?: string;
-  @IsOptional() @IsString() @MaxLength(300) @Matches(/^\/[a-zA-Z0-9\-._~!$&'()*+,;=:@%/]*$/) pagePath?: string;
-  @IsOptional() @IsString() @MaxLength(300) @Matches(/^\/[a-zA-Z0-9\-._~!$&'()*+,;=:@%/]*$/) referrerPath?: string;
+  @IsOptional() @IsString() @MaxLength(300) @Matches(/^\\/[^?#\\s]{0,299}$/) pagePath?: string;
+  @IsOptional() @IsString() @MaxLength(300) @Matches(/^\\/[^?#\\s]{0,299}$/) referrerPath?: string;
   @IsOptional() @IsInt() @Min(0) @Max(300000) durationMs?: number;
   @IsOptional() @IsObject() properties?: Record<string, unknown>;
 }

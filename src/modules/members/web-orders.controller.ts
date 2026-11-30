@@ -3,7 +3,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDefined, IsInt, IsMongoId, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Connection, Model } from 'mongoose';
 import { PriceRange, Product } from '../products/schemas/product.schema';
 import { CatalogQueryDto } from '../catalog/catalog-query.dto';
@@ -88,6 +88,7 @@ export class WebOrdersController {
     private readonly cart: CartService,
     @InjectModel(Product.name) private readonly products: Model<Product>,
     private readonly orderPersistence: OrderPersistenceService,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   @Get()
@@ -106,7 +107,12 @@ export class WebOrdersController {
   }
 
   @Post()
-  async create(@Headers('authorization') authorization: string | undefined, @Body() input: WebOrderDto) {
+  async create(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-dehaat-visitor-id') visitorId: string | undefined,
+    @Headers('x-dehaat-session-id') sessionId: string | undefined,
+    @Body() input: WebOrderDto,
+  ) {
     const member = await this.accounts.requireMember(authorization);
     let workflowOrderId = 'request:' + input.requestId;
     try {
@@ -235,6 +241,22 @@ export class WebOrdersController {
         source: { channel: 'web', requestId: input.requestId, ...(fromCart && { cartRevision: input.cartRevision }) },
       });
       await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.order.persisted', status: 'succeeded', actorId: member._id, correlationId: input.requestId, details: { status: saved.status } });
+      if (visitorId && sessionId &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId) &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)) {
+        const session = await this.connection.db!.collection('web_sessions').findOne({
+          _id: sessionId, visitorId, memberId: member._id.toString(), actorType: 'member',
+        });
+        if (session) {
+          const occurredAt = new Date();
+          await this.connection.db!.collection('activity_events').insertOne({
+            _id: randomUUID(), eventId: randomUUID(), schemaVersion: 1, eventName: 'order_created',
+            visitorId, sessionId, memberId: member._id.toString(),
+            occurredAt, receivedAt: occurredAt, createdAt: occurredAt, pagePath: '/cart',
+            properties: { orderId: id, cartType: fromCart ? 'regular' : 'direct', itemCount: items.length },
+          }).catch(() => undefined);
+        }
+      }
       if (fromCart) {
         await this.cart.clear(member._id, input.cartRevision);
         await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.cart.cleared', status: 'succeeded', actorId: member._id, correlationId: input.requestId });

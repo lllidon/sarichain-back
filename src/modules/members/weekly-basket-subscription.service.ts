@@ -462,11 +462,64 @@ export class WeeklyBasketSubscriptionService {
     if (typeof query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.date)) {
       filter.deliveryDate = query.date;
     }
+    if (typeof query.from === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(query.from)) {
+      filter.deliveryDate = { ...(filter.deliveryDate && typeof filter.deliveryDate === 'string' ? { $eq: filter.deliveryDate } : {}), $gte: query.from };
+    }
+    if (typeof query.to === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(query.to)) {
+      filter.deliveryDate = { ...(typeof filter.deliveryDate === 'object' ? filter.deliveryDate : {}), $lte: query.to };
+    }
     const [items, total] = await Promise.all([
       this.occurrences.find(filter).sort({ deliveryAt: 1 }).skip((page - 1) * limit).limit(limit).toArray(),
       this.occurrences.countDocuments(filter),
     ]);
-    return { items, total, page, limit };
+    const memberIds = [...new Set(items.map(item => String(item.memberId)).filter(id => Types.ObjectId.isValid(id)))];
+    const members = memberIds.length ? await this.db.collection<any>('members').find(
+      { _id: { $in: memberIds.map(id => new Types.ObjectId(id)) } },
+      { projection: { fullName: 1, phone: 1, organization: 1 } },
+    ).toArray() : [];
+    const memberById = new Map(members.map(member => [String(member._id), member]));
+    const enriched = items.map(item => ({ ...item, member: memberById.get(String(item.memberId)) ?? null }));
+    return { items: enriched, total, page, limit };
+  }
+
+  async adminRescheduleOccurrence(id: string, deliveryDate: string, deliveryTime: string) {
+    await this.ensureIndexes();
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('شناسه نوبت معتبر نیست.');
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(deliveryDate)) throw new BadRequestException('تاریخ تحویل معتبر نیست.');
+    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(deliveryTime)) throw new BadRequestException('ساعت تحویل معتبر نیست.');
+    const now = new Date();
+    const occurrenceId = new Types.ObjectId(id);
+    const current = await this.occurrences.findOne({
+      _id: occurrenceId, status: 'scheduled', cancellationDeadline: { $gt: now },
+    });
+    if (!current) throw new ConflictException('این نوبت دیگر قابل برنامه‌ریزی نیست یا مهلت تغییر آن گذشته است.');
+    const deliveryAt = zonedDateTime(deliveryDate, deliveryTime);
+    if (deliveryAt.getTime() < now.getTime() + MINIMUM_LEAD_MS) {
+      throw new BadRequestException('زمان جدید تحویل باید حداقل ۴۸ ساعت با زمان فعلی فاصله داشته باشد.');
+    }
+    const cancellationDeadline = new Date(deliveryAt.getTime() - CANCELLATION_LEAD_MS);
+    try {
+      const result = await this.occurrences.updateOne(
+        { _id: occurrenceId, status: 'scheduled', cancellationDeadline: { $gt: now } },
+        { $set: {
+          deliveryDate, deliveryAt, cancellationDeadline, orderGenerationAt: cancellationDeadline,
+          manuallyPlanned: true, manuallyPlannedAt: now, updatedAt: now,
+        } },
+      );
+      if (!result.modifiedCount) throw new ConflictException('نوبت هم‌زمان تغییر کرده است؛ اطلاعات را تازه‌سازی کنید.');
+    } catch (error: any) {
+      if (error?.code === 11000) throw new ConflictException('برای این اشتراک در این زمان نوبت دیگری ثبت شده است.');
+      throw error;
+    }
+    const next = await this.occurrences.findOne(
+      { subscriptionId: current.subscriptionId, status: 'scheduled', deliveryAt: { $gt: now } },
+      { sort: { deliveryAt: 1 } },
+    );
+    await this.subscriptions.updateOne(
+      { _id: current.subscriptionId },
+      { $set: { nextDeliveryAt: next?.deliveryAt ?? null, updatedAt: now } },
+    );
+    return this.occurrences.findOne({ _id: occurrenceId });
   }
 
   async adminAggregation(date: string) {

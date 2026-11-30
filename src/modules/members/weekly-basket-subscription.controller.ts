@@ -107,4 +107,9 @@ export class OrganizationWeeklyBasketsController {
   occurrences(@Query() query: Record<string, unknown>) {
     return this.subscriptions.adminOccurrences(query);
   }
+
+  @Get('aggregation')
+  aggregation(@Query('date') date = '') {
+    return this.subscriptions.adminAggregation(date);
+  }
 }

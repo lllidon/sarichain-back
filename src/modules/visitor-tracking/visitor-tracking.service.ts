@@ -26,12 +26,21 @@ function safePath(value?: string) {
 function safeProperties(input?: Record<string, unknown>) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
   const output: Record<string, string | number> = {};
-  const strings = ['productId', 'offerId', 'unitId', 'productSlug', 'categorySlug', 'cartType', 'searchTerm'];
+  const strings = ['productId', 'offerId', 'orderId', 'unitId', 'productSlug', 'categorySlug', 'cartType', 'searchTerm'];
   for (const key of strings) {
     const value = input[key];
     if (typeof value !== 'string') continue;
     const normalized = value.trim().slice(0, key === 'searchTerm' ? 100 : 80);
-    if (!normalized || /[+]?\d{10,}/.test(normalized) || /\S+@\S+\.\S+/.test(normalized)) continue;
+    if (!normalized) continue;
+    if (key === 'productId' || key === 'offerId') {
+      if (/^[a-f\\d]{24}$/i.test(normalized)) output[key] = normalized;
+      continue;
+    }
+    if (key === 'orderId') {
+      if (/^[a-f\\d]{64}$/i.test(normalized)) output[key] = normalized;
+      continue;
+    }
+    if (key === 'searchTerm' && (/[+]?\\d{10,}/.test(normalized) || /\\S+@\\S+\\.\\S+/.test(normalized))) continue;
     output[key] = normalized;
   }
   for (const key of ['quantity', 'resultCount']) {
@@ -139,11 +148,13 @@ export class VisitorTrackingService implements OnModuleInit {
       ...(durationMs && { durationMs }),
     };
     await this.events.insertOne(event);
+    const receivedAt = new Date();
     await this.sessions.updateOne(
       { _id: input.sessionId, memberId },
-      { $set: { lastSeenAt: new Date() }, ...(input.eventName === 'page_view' ? { $inc: { pageViewsCount: 1 } } : {}),
+      { $set: { lastSeenAt: receivedAt }, ...(input.eventName === 'page_view' ? { $inc: { pageViewsCount: 1 } } : {}),
         ...(durationMs ? { $inc: { activeDurationMs: durationMs } } : {}) },
     );
+    await this.visitors.updateOne({ _id: input.visitorId, memberId }, { $set: { lastSeenAt: receivedAt } });
     return { accepted: true, eventId: event.eventId };
   }
 

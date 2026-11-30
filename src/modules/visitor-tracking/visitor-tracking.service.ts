@@ -196,6 +196,9 @@ export class VisitorTrackingService implements OnModuleInit {
     const member = authorization ? await this.accounts.requireMember(authorization) : null;
     const actorType = member ? 'member' : 'guest';
     const memberId = member?._id.toString();
+    if (!member && input.eventName === 'order_created') {
+      throw new BadRequestException('مهمان مجاز به ثبت رویداد سفارش نهایی نیست.');
+    }
     const sessionFilter = {
       _id: input.sessionId, visitorId: input.visitorId, actorType,
       ...(memberId ? { memberId } : { memberId: { $exists: false } }),

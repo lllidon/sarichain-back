@@ -218,6 +218,7 @@ export class WeeklyBasketSubscriptionService {
         addressId: normalized.addressId, method: normalized.deliveryMethod, slot: normalized.deliverySlot,
       },
       discount: { firstOrderCompleted: false, rate: 10 },
+      automation: { enabled: false, state: 'not_configured' },
       basketRevision: basket.revision ?? 0,
       nextDeliveryAt: null,
       startedAt: now, pausedAt: null, cancelledAt: null,

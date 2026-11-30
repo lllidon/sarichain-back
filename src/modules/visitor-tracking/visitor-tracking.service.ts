@@ -86,6 +86,7 @@ export class VisitorTrackingService implements OnModuleInit {
       this.events.createIndex({ eventName: 1, occurredAt: -1 }),
       this.audit.createIndex({ createdAt: 1 }, ttl),
       this.audit.createIndex({ actorId: 1, createdAt: -1 }),
+      this.audit.createIndex({ targetId: 1, createdAt: -1 }),
       this.audit.createIndex({ eventName: 1, createdAt: -1 }),
     ]);
   }

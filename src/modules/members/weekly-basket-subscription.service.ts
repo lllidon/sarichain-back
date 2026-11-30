@@ -409,7 +409,7 @@ export class WeeklyBasketSubscriptionService {
     const [subscriptions, occurrences] = await Promise.all([
       this.subscriptions.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
       this.occurrences.aggregate([
-        { $match: { deliveryAt: { $gte: new Date(now.getTime() - 86400000), $lte: new Date(now.getTime() + 7 * 86400000) } } },
+        { $match: { deliveryAt: { $gte: now, $lte: new Date(now.getTime() + 7 * 86400000) } } },
         { $group: { _id: '$status', count: { $sum: 1 } } },
       ]).toArray(),
     ]);
@@ -417,7 +417,7 @@ export class WeeklyBasketSubscriptionService {
     const occurrenceCounts = Object.fromEntries(occurrences.map(row => [row._id, row.count]));
     return {
       subscriptions: { active: subCounts.active ?? 0, paused: subCounts.paused ?? 0, cancelled: subCounts.cancelled ?? 0 },
-      upcomingOccurrences: Object.values(occurrenceCounts).reduce((sum: number, value: any) => sum + value, 0),
+      upcomingOccurrences: (occurrenceCounts.scheduled ?? 0) + (occurrenceCounts.processing ?? 0) + (occurrenceCounts.order_created ?? 0),
       occurrences: occurrenceCounts,
     };
   }

@@ -26,7 +26,7 @@ function safePath(value?: string) {
 function safeProperties(input?: Record<string, unknown>) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
   const output: Record<string, string | number> = {};
-  const strings = ['productId', 'offerId', 'orderId', 'unitId', 'productSlug', 'categorySlug', 'cartType', 'searchTerm'];
+  const strings = ['productId', 'offerId', 'orderId', 'unitId', 'productSlug', 'categorySlug', 'cartType', 'searchTerm', 'referrerHost', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent'];
   for (const key of strings) {
     const value = input[key];
     if (typeof value !== 'string') continue;
@@ -40,7 +40,7 @@ function safeProperties(input?: Record<string, unknown>) {
       if (/^[a-f\\d]{64}$/i.test(normalized)) output[key] = normalized;
       continue;
     }
-    if (key === 'searchTerm' && (/[+]?\\d{10,}/.test(normalized) || /\\S+@\\S+\\.\\S+/.test(normalized))) continue;
+    if (['searchTerm', 'referrerHost', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent'].includes(key) && (/[+]?\\d{10,}/.test(normalized) || /\\S+@\\S+\\.\\S+/.test(normalized))) continue;
     output[key] = normalized;
   }
   for (const key of ['quantity', 'resultCount']) {

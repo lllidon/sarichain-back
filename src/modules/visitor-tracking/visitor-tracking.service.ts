@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { Connection } from 'mongoose';
 import { MarketplaceAccounts } from '../members/marketplace-account.service';
 
+type StringIdDocument = { _id: string; [key: string]: any };
+
 const retentionSeconds = 183 * 24 * 60 * 60;
 const eventNames = [
   'page_view', 'page_engagement', 'view_item', 'view_category', 'view_cart', 'view_weekly_basket', 'search',
@@ -65,9 +67,9 @@ export class VisitorTrackingService implements OnModuleInit {
   ) {}
 
   private get db() { return this.connection.db!; }
-  private get visitors() { return this.db.collection('visitor_profiles'); }
-  private get sessions() { return this.db.collection('web_sessions'); }
-  private get events() { return this.db.collection('activity_events'); }
+  private get visitors() { return this.db.collection<StringIdDocument>('visitor_profiles'); }
+  private get sessions() { return this.db.collection<StringIdDocument>('web_sessions'); }
+  private get events() { return this.db.collection<StringIdDocument>('activity_events'); }
   private get audit() { return this.db.collection('audit_logs'); }
 
   async onModuleInit() {

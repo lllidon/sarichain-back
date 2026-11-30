@@ -13,6 +13,8 @@ import { deliveryMethods, deliveryOptions, deliverySlots, quoteBasketDelivery, r
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { OrderPersistenceService } from './order-persistence.service';
 
+type StringIdDocument = { _id: string; [key: string]: any };
+
 class OrderLineDto {
   @ApiProperty() @IsMongoId() productId!: string;
   @IsOptional() @IsMongoId() offerId?: string;
@@ -244,12 +246,12 @@ export class WebOrdersController {
       if (visitorId && sessionId &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId) &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)) {
-        const session = await this.connection.db!.collection('web_sessions').findOne({
+        const session = await this.connection.db!.collection<StringIdDocument>('web_sessions').findOne({
           _id: sessionId, visitorId, memberId: member._id.toString(), actorType: 'member',
         });
         if (session) {
           const occurredAt = new Date();
-          await this.connection.db!.collection('activity_events').insertOne({
+          await this.connection.db!.collection<StringIdDocument>('activity_events').insertOne({
             _id: randomUUID(), eventId: randomUUID(), schemaVersion: 1, eventName: 'order_created',
             visitorId, sessionId, memberId: member._id.toString(),
             occurredAt, receivedAt: occurredAt, createdAt: occurredAt,

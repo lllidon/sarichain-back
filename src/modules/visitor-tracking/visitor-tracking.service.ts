@@ -26,13 +26,13 @@ function safePath(value?: string) {
 function safeProperties(input?: Record<string, unknown>) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
   const output: Record<string, string | number> = {};
-  const strings = ['productId', 'offerId', 'orderId', 'unitId', 'productSlug', 'categorySlug', 'cartType', 'searchTerm', 'referrerHost', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent'];
+  const strings = ['productId', 'offerId', 'orderId', 'categoryId', 'unitId', 'productSlug', 'categorySlug', 'cartType', 'searchTerm', 'referrerHost', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent'];
   for (const key of strings) {
     const value = input[key];
     if (typeof value !== 'string') continue;
     const normalized = value.trim().slice(0, key === 'searchTerm' ? 100 : 80);
     if (!normalized) continue;
-    if (key === 'productId' || key === 'offerId') {
+    if (key === 'productId' || key === 'offerId' || key === 'categoryId') {
       if (/^[a-f\d]{24}$/i.test(normalized)) output[key] = normalized;
       continue;
     }

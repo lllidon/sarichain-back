@@ -402,7 +402,13 @@ export class WeeklyBasketSubscriptionService {
     await this.ensureIndexes();
     const current = await this.occurrences.findOne({ _id: occurrenceId });
     if (!current) throw new NotFoundException('نوبت تحویل پیدا نشد.');
-    if (current.status === 'order_created' && current.orderId === orderId) return current;
+    if (current.status === 'order_created' && current.orderId === orderId) {
+      await this.subscriptions.updateOne(
+        { _id: current.subscriptionId, 'discount.firstOrderCompleted': false },
+        { $set: { 'discount.firstOrderCompleted': true, updatedAt: new Date() } },
+      );
+      return current;
+    }
     const result = await this.occurrences.updateOne(
       { _id: occurrenceId, status: 'processing', leaseOwner: workerId, orderId: null },
       {

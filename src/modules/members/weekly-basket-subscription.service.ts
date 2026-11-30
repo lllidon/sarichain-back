@@ -220,8 +220,8 @@ export class WeeklyBasketSubscriptionService {
     await this.ensureIndexes();
     const normalized = validateSchedule(input);
     const basket = await this.assertMemberCanSubscribe(member, normalized.addressId);
-    const existing = await this.subscriptions.findOne({ memberId: member._id, status: 'active' });
-    if (existing) throw new ConflictException('برای این حساب یک اشتراک فعال وجود دارد.');
+    const existing = await this.subscriptions.findOne({ memberId: member._id, status: { $in: ['active', 'paused'] } });
+    if (existing) throw new ConflictException('برای این حساب یک اشتراک فعال یا متوقف‌شده وجود دارد؛ ابتدا همان اشتراک را ادامه دهید یا لغو کنید.');
     const now = new Date();
     const document = {
       memberId: member._id,
@@ -297,6 +297,8 @@ export class WeeklyBasketSubscriptionService {
     await this.ensureIndexes();
     const current = await this.subscriptions.findOne({ memberId: member._id, status: 'paused' });
     if (!current) throw new NotFoundException('اشتراک متوقف‌شده پیدا نشد.');
+    const active = await this.subscriptions.findOne({ memberId: member._id, status: 'active' });
+    if (active) throw new ConflictException('برای این حساب یک اشتراک فعال وجود دارد.');
     await this.assertMemberCanSubscribe(member, current.delivery.addressId);
     const now = new Date();
     await this.subscriptions.updateOne({ _id: current._id, status: 'paused' }, {

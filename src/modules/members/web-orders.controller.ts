@@ -252,7 +252,7 @@ export class WebOrdersController {
           await this.connection.db!.collection('activity_events').insertOne({
             _id: randomUUID(), eventId: randomUUID(), schemaVersion: 1, eventName: 'order_created',
             visitorId, sessionId, memberId: member._id.toString(),
-            occurredAt, receivedAt: occurredAt, createdAt: occurredAt, pagePath: '/cart',
+            occurredAt, receivedAt: occurredAt, createdAt: occurredAt,
             properties: { orderId: id, cartType: fromCart ? 'regular' : 'direct', itemCount: items.length },
           }).catch(() => undefined);
         }

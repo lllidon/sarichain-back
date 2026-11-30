@@ -329,7 +329,7 @@ export class WeeklyBasketSubscriptionService {
       this.subscriptions.countDocuments(filter),
       this.subscriptions.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
     ]);
-    const memberIds = [...new Set(items.map(item => String(item.memberId)).filter(Types.ObjectId.isValid))];
+    const memberIds = [...new Set(items.map(item => String(item.memberId)).filter(id => Types.ObjectId.isValid(id)))];
     const members = memberIds.length ? await this.db.collection<any>('members').find(
       { _id: { $in: memberIds.map(id => new Types.ObjectId(id)) } },
       { projection: { fullName: 1, phone: 1, organization: 1 } },
@@ -375,12 +375,12 @@ export class WeeklyBasketSubscriptionService {
         unitName: line.unitName ?? null, quantity: 0, orderCount: 0,
       };
       current.quantity += Number(line.quantity ?? 0);
-      current.orderCount++;
+      current.orderIds.add(String(line.orderId));
       grouped.set(key, current);
     }
     return {
       date, occurrenceCount: occurrences.length, orderCount: orderIds.length,
-      items: [...grouped.values()].sort((a, b) => a.name.localeCompare(b.name, 'fa')),
+      items: [...grouped.values()].map(item => ({ ...item, orderCount: item.orderIds.size, orderIds: undefined })).sort((a, b) => a.name.localeCompare(b.name, 'fa')),
     };
   }
 

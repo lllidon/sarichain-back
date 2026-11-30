@@ -1,4 +1,4 @@
-import { IsDateString, IsIn, IsInt, IsObject, IsOptional, IsUUID, Max, MaxLength, Min, Matches } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, Matches } from 'class-validator';
 import type { TrackingEventName } from './visitor-tracking.service';
 
 export class StartVisitorSessionDto {
@@ -15,7 +15,6 @@ export class VisitorEventDto extends StartVisitorSessionDto {
   @IsOptional() @IsInt() @Min(0) @Max(300000) durationMs?: number;
   @IsOptional() @IsObject() properties?: Record<string, unknown>;
 }
-import { IsString } from 'class-validator';
 export class TrackingListQueryDto {
   @IsOptional() @IsString() page?: string;
   @IsOptional() @IsString() limit?: string;

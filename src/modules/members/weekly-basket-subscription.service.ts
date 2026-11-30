@@ -139,7 +139,7 @@ export class WeeklyBasketSubscriptionService {
 
   private async refreshOccurrences(subscription: any, now = new Date()) {
     await this.occurrences.updateMany(
-      { subscriptionId: subscription._id, status: 'scheduled', deliveryAt: { $gt: now } },
+      { subscriptionId: subscription._id, status: 'scheduled', cancellationDeadline: { $gt: now } },
       { $set: { status: 'skipped', skipReason: 'schedule_changed', updatedAt: now } },
     );
 
@@ -276,9 +276,16 @@ export class WeeklyBasketSubscriptionService {
       $set: { status: 'paused', pausedAt: now, nextDeliveryAt: null, updatedAt: now },
     });
     await this.occurrences.updateMany(
-      { subscriptionId: current._id, status: 'scheduled', deliveryAt: { $gt: now } },
+      { subscriptionId: current._id, status: 'scheduled', cancellationDeadline: { $gt: now } },
       { $set: { status: 'skipped', skipReason: 'subscription_paused', updatedAt: now } },
     );
+    const remaining = await this.occurrences.findOne(
+      { subscriptionId: current._id, status: 'scheduled', deliveryAt: { $gt: now } },
+      { sort: { deliveryAt: 1 } },
+    );
+    await this.subscriptions.updateOne({ _id: current._id }, {
+      $set: { nextDeliveryAt: remaining?.deliveryAt ?? null, updatedAt: now },
+    });
     return this.read(memberId);
   }
 
@@ -305,9 +312,16 @@ export class WeeklyBasketSubscriptionService {
       $set: { status: 'cancelled', cancelledAt: now, nextDeliveryAt: null, updatedAt: now },
     });
     await this.occurrences.updateMany(
-      { subscriptionId: current._id, status: 'scheduled', deliveryAt: { $gt: now } },
+      { subscriptionId: current._id, status: 'scheduled', cancellationDeadline: { $gt: now } },
       { $set: { status: 'cancelled', cancellationReason: 'subscription_cancelled', updatedAt: now } },
     );
+    const remaining = await this.occurrences.findOne(
+      { subscriptionId: current._id, status: 'scheduled', deliveryAt: { $gt: now } },
+      { sort: { deliveryAt: 1 } },
+    );
+    await this.subscriptions.updateOne({ _id: current._id }, {
+      $set: { nextDeliveryAt: remaining?.deliveryAt ?? null, updatedAt: now },
+    });
     return this.read(memberId);
   }
 

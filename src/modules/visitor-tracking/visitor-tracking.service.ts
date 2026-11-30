@@ -14,7 +14,7 @@ const eventNames = [
 export type TrackingEventName = typeof eventNames[number];
 
 export type TrackingEventInput = {
-  visitorId: string; sessionId: string; eventName: TrackingEventName;
+  eventId: string; visitorId: string; sessionId: string; eventName: TrackingEventName;
   occurredAt?: string; pagePath?: string; referrerPath?: string;
   durationMs?: number; properties?: Record<string, unknown>;
 };
@@ -79,6 +79,7 @@ export class VisitorTrackingService implements OnModuleInit {
       this.sessions.createIndex({ visitorId: 1, startedAt: -1 }),
       this.sessions.createIndex({ memberId: 1, startedAt: -1 }),
       this.events.createIndex({ createdAt: 1 }, ttl),
+      this.events.createIndex({ eventId: 1 }, { unique: true }),
       this.events.createIndex({ visitorId: 1, occurredAt: -1 }),
       this.events.createIndex({ memberId: 1, occurredAt: -1 }),
       this.events.createIndex({ sessionId: 1, occurredAt: -1 }),
@@ -144,7 +145,7 @@ export class VisitorTrackingService implements OnModuleInit {
     const durationMs = input.eventName === 'page_engagement'
       ? Math.min(300_000, Math.max(0, Number.isSafeInteger(input.durationMs) ? input.durationMs! : 0)) : 0;
     const event = {
-      _id: randomUUID(), eventId: randomUUID(), schemaVersion: 1, eventName: input.eventName,
+      _id: input.eventId, eventId: input.eventId, schemaVersion: 1, eventName: input.eventName,
       visitorId: input.visitorId, sessionId: input.sessionId, memberId,
       occurredAt, receivedAt: new Date(), createdAt: new Date(),
       ...(safePath(input.pagePath) && { pagePath: safePath(input.pagePath) }),
@@ -152,7 +153,14 @@ export class VisitorTrackingService implements OnModuleInit {
       properties: safeProperties(input.properties),
       ...(durationMs && { durationMs }),
     };
-    await this.events.insertOne(event);
+    try {
+      await this.events.insertOne(event);
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
+        return { accepted: true, eventId: input.eventId, duplicate: true };
+      }
+      throw error;
+    }
     const receivedAt = new Date();
     await this.sessions.updateOne(
       { _id: input.sessionId, memberId },

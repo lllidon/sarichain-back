@@ -15,7 +15,7 @@ export type TrackingEventName = typeof eventNames[number];
 
 export type TrackingEventInput = {
   eventId: string; visitorId: string; sessionId: string; eventName: TrackingEventName;
-  occurredAt?: string; pagePath?: string; referrerPath?: string;
+  occurredAt?: string; pagePath?: string;
   durationMs?: number; properties?: Record<string, unknown>;
 };
 
@@ -149,7 +149,6 @@ export class VisitorTrackingService implements OnModuleInit {
       visitorId: input.visitorId, sessionId: input.sessionId, memberId,
       occurredAt, receivedAt: new Date(), createdAt: new Date(),
       ...(safePath(input.pagePath) && { pagePath: safePath(input.pagePath) }),
-      ...(safePath(input.referrerPath) && { referrerPath: safePath(input.referrerPath) }),
       properties: safeProperties(input.properties),
       ...(durationMs && { durationMs }),
     };

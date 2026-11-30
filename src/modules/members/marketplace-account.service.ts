@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { InjectModel } from '@nestjs/mongoose';
-import { Error as MongoError, isObjectIdOrHexString, Model } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, Error as MongoError, isObjectIdOrHexString, Model } from 'mongoose';
 import { verifyPassword } from '../auth/password';
 import { LocationsService } from '../locations/locations.service';
 import { MarketplaceLoginDto, MarketplaceProfileDto } from './marketplace.dto';
 import { MarketplaceMember } from './member.schemas';
 import { needsSpecialistReview } from './member-types';
+import { randomUUID } from 'node:crypto';
 
 @Injectable()
 export class MarketplaceAccounts {
@@ -14,15 +15,34 @@ export class MarketplaceAccounts {
     @InjectModel(MarketplaceMember.name) private readonly members: Model<MarketplaceMember>,
     private readonly jwt: JwtService,
     private readonly locations: LocationsService,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
+
+  private async writeLoginAudit(eventName: string, actorId?: string) {
+    const now = new Date();
+    try {
+      await this.connection.db!.collection('audit_logs').insertOne({
+        eventId: randomUUID(), eventName, actorType: 'marketplace_member',
+        ...(actorId && { actorId }), occurredAt: now, createdAt: now,
+        ...(!actorId && { metadata: { reason: 'invalid_credentials' } }),
+      });
+    } catch { /* Authentication must remain available if audit storage is temporarily unavailable. */ }
+  }
 
   async login({ phone, password }: MarketplaceLoginDto) {
     const demoLogin = process.env.SEED_MARKETPLACE_DEMO === 'true' && process.env.NODE_ENV !== 'production' &&
       ['+989214234099', '+989112244099'].includes(phone);
     if (password.length < 8 && !demoLogin) throw new UnauthorizedException();
     const member = await this.members.findOne({ phone }).select('+passwordHash').exec();
-    if (!await verifyPassword(password, member?.passwordHash) || !member) throw new UnauthorizedException();
-    if (member.isActive === false) throw new ForbiddenException('دسترسی ورود برای این حساب مجاز نیست.');
+    if (!member || !await verifyPassword(password, member.passwordHash)) {
+      await this.writeLoginAudit('login_failed');
+      throw new UnauthorizedException();
+    }
+    if (member.isActive === false) {
+      await this.writeLoginAudit('login_denied', member._id.toString());
+      throw new ForbiddenException('دسترسی ورود برای این حساب مجاز نیست.');
+    }
+    await this.writeLoginAudit('login_succeeded', member._id.toString());
     const accessToken = await this.jwt.signAsync({ sub: member.id, scope: 'marketplace' }, { expiresIn: 3600 });
     return { accessToken, expiresIn: 3600 };
   }

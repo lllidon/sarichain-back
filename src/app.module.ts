@@ -9,6 +9,7 @@ import { MembersModule } from './modules/members/members.module';
 import { InspectionsModule } from './modules/inspections/inspections.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { HomeSlidesModule } from './modules/home-slides/home-slides.module';
+import { VisitorTrackingModule } from './modules/visitor-tracking/visitor-tracking.module';
 import { validateEnvironment } from './config/environment';
 
 @Module({
@@ -32,6 +33,7 @@ import { validateEnvironment } from './config/environment';
     MembersModule,
     InspectionsModule,
     DirectoryModule,
+    VisitorTrackingModule,
   ],
 })
 export class AppModule {}

@@ -224,7 +224,7 @@ export class VisitorTrackingService implements OnModuleInit {
   }
   async listAudit(query: { page?: string; limit?: string; search?: string }) {
     const { page, limit, skip } = this.page(query); const regex = this.regex(query.search);
-    const filter = regex ? { $or: [{ actorId: regex }, { eventName: regex }, { actorType: regex }] } : {};
+    const filter = regex ? { $or: [{ actorId: regex }, { targetId: regex }, { eventName: regex }, { actorType: regex }] } : {};
     const [items, total] = await Promise.all([
       this.audit.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray(),
       this.audit.countDocuments(filter),

@@ -63,7 +63,7 @@ flowchart TD
 - **locations**: province/city datasets and query endpoints.
 - **organization**: branch/profile configuration, branch-scoped orders, transport orders and tariffs.
 - **inspections**: producer inspection requests, approved inspector profiles, distance/specialty matching, inspector opportunity board, assignment decisions, field reports and Karsha rewards.
-- **visitor-tracking**: session-scoped visitor IDs, authenticated member page/cart/order events, six-month TTL retention, and management-only read APIs for visitor/session/activity/audit records.
+- **visitor-tracking**: first-party browser-session visitor/session IDs; guest records contain only essential session identity/timestamps (no guest behavioral events, device details, referrer, IP, MAC or fingerprint); authenticated member page/cart/order events; guest/member identities remain separate; 183-day TTL retention; management-only read APIs for visitor/session/activity/audit records. `lastSeenAt` is refreshed for both guest and member visitor/session records when a session start is observed.
 
 ## Important data/contract relationships
 - Catalog collections: `products`, `categories`, `brands`, shared `tags`. Categories are hierarchical; product variants refer to a master product; offers are producer-owned and are distinct from catalog product records.

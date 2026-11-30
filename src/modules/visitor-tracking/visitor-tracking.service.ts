@@ -95,7 +95,7 @@ export class VisitorTrackingService implements OnModuleInit {
         _id: input.sessionId, visitorId: input.visitorId, actorType,
         ...(memberId && { memberId, device: userAgentSummary(userAgent) }),
         startedAt: now, createdAt: now,
-        ...(memberId && { lastSeenAt: now, activeDurationMs: 0, pageViewsCount: 0 }),
+        ...(memberId && { activeDurationMs: 0, pageViewsCount: 0 }),
       }, ...(memberId ? { $set: { lastSeenAt: now } } : {}) },
       { upsert: true },
     );
@@ -105,7 +105,7 @@ export class VisitorTrackingService implements OnModuleInit {
         { $setOnInsert: {
           _id: input.visitorId, visitorId: input.visitorId, actorType,
           ...(memberId && { memberId }),
-          firstSeenAt: now, createdAt: now, sessionCount: 0,
+          firstSeenAt: now, createdAt: now,
         }, $set: { lastSeenAt: now }, $inc: { sessionCount: 1 } },
         { upsert: true },
       );

@@ -329,8 +329,15 @@ export class WeeklyBasketSubscriptionService {
       this.subscriptions.countDocuments(filter),
       this.subscriptions.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
     ]);
+    const memberIds = [...new Set(items.map(item => String(item.memberId)).filter(Types.ObjectId.isValid))];
+    const members = memberIds.length ? await this.db.collection<any>('members').find(
+      { _id: { $in: memberIds.map(id => new Types.ObjectId(id)) } },
+      { projection: { fullName: 1, phone: 1, organization: 1 } },
+    ).toArray() : [];
+    const memberById = new Map(members.map(member => [String(member._id), member]));
+    const enriched = items.map(item => ({ ...item, member: memberById.get(String(item.memberId)) ?? null }));
     const counts = Object.fromEntries(grouped.map(row => [row._id, row.count]));
-    return { items, total, page, limit, counts: { active: counts.active ?? 0, paused: counts.paused ?? 0, cancelled: counts.cancelled ?? 0 } };
+    return { items: enriched, total, page, limit, counts: { active: counts.active ?? 0, paused: counts.paused ?? 0, cancelled: counts.cancelled ?? 0 } };
   }
 
   async adminOccurrences(query: Record<string, unknown>) {
@@ -349,6 +356,32 @@ export class WeeklyBasketSubscriptionService {
       this.occurrences.countDocuments(filter),
     ]);
     return { items, total, page, limit };
+  }
+
+  async adminAggregation(date: string) {
+    await this.ensureIndexes();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new BadRequestException('تاریخ تجمیع معتبر نیست.');
+    const occurrences = await this.occurrences.find({
+      deliveryDate: date, status: 'order_created', orderId: { $type: 'string' },
+    }).toArray();
+    const orderIds = [...new Set(occurrences.map(item => item.orderId).filter((id: unknown): id is string => typeof id === 'string'))];
+    if (!orderIds.length) return { date, occurrenceCount: 0, orderCount: 0, items: [] };
+    const lines = await this.db.collection<any>('orderItems').find({ orderId: { $in: orderIds } }).toArray();
+    const grouped = new Map<string, any>();
+    for (const line of lines) {
+      const key = String(line.productId) + ':' + String(line.unitId ?? '');
+      const current = grouped.get(key) ?? {
+        productId: String(line.productId), name: line.name, unitId: line.unitId ?? null,
+        unitName: line.unitName ?? null, quantity: 0, orderCount: 0,
+      };
+      current.quantity += Number(line.quantity ?? 0);
+      current.orderCount++;
+      grouped.set(key, current);
+    }
+    return {
+      date, occurrenceCount: occurrences.length, orderCount: orderIds.length,
+      items: [...grouped.values()].sort((a, b) => a.name.localeCompare(b.name, 'fa')),
+    };
   }
 
   async adminSummary() {

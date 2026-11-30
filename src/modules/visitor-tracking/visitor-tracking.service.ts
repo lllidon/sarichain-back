@@ -33,14 +33,14 @@ function safeProperties(input?: Record<string, unknown>) {
     const normalized = value.trim().slice(0, key === 'searchTerm' ? 100 : 80);
     if (!normalized) continue;
     if (key === 'productId' || key === 'offerId') {
-      if (/^[a-f\\d]{24}$/i.test(normalized)) output[key] = normalized;
+      if (/^[a-f\d]{24}$/i.test(normalized)) output[key] = normalized;
       continue;
     }
     if (key === 'orderId') {
-      if (/^[a-f\\d]{64}$/i.test(normalized)) output[key] = normalized;
+      if (/^[a-f\d]{64}$/i.test(normalized)) output[key] = normalized;
       continue;
     }
-    if (['searchTerm', 'referrerHost', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent'].includes(key) && (/[+]?\\d{10,}/.test(normalized) || /\\S+@\\S+\\.\\S+/.test(normalized))) continue;
+    if (['searchTerm', 'referrerHost', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent'].includes(key) && (/[+]?\d{10,}/.test(normalized) || /\S+@\S+\.\S+/.test(normalized))) continue;
     output[key] = normalized;
   }
   for (const key of ['quantity', 'resultCount']) {

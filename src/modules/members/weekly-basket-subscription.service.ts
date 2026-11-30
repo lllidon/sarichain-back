@@ -77,6 +77,13 @@ function validateSchedule(input: WeeklySubscriptionInput) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.deliveryTime)) {
     throw new BadRequestException('ساعت تحویل معتبر نیست.');
   }
+  const [hour, minute] = input.deliveryTime.split(':').map(Number);
+  const selectedMinutes = hour * 60 + minute;
+  const slotRanges = { morning: [540, 720], afternoon: [720, 900], evening: [900, 1080] } as const;
+  const range = slotRanges[input.deliverySlot];
+  if (range && (selectedMinutes < range[0] || selectedMinutes >= range[1])) {
+    throw new BadRequestException('ساعت انتخاب‌شده با بازه تحویل هماهنگ نیست.');
+  }
   if (!input.addressId?.trim()) throw new BadRequestException('نشانی تحویل را انتخاب کنید.');
   if (!['economy', 'standard', 'express', 'urgent'].includes(input.deliveryMethod)) {
     throw new BadRequestException('روش ارسال معتبر نیست.');

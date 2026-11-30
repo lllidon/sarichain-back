@@ -183,7 +183,6 @@ export class WeeklyBasketSubscriptionService {
         leaseUntil: null,
         attempts: 0,
         lastError: null,
-        basketRevision: null,
         createdAt: now,
         updatedAt: now,
         schemaVersion: 1,

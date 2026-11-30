@@ -177,7 +177,7 @@ export class WeeklyBasketSubscriptionService {
         cancellationDeadline,
         status: 'scheduled',
         orderId: null,
-        requestId: null,
+        requestId: 'weekly:' + String(subscription._id) + ':' + String(sequence),
         leaseOwner: null,
         leaseUntil: null,
         attempts: 0,
@@ -351,6 +351,73 @@ export class WeeklyBasketSubscriptionService {
       $set: { nextDeliveryAt: next?.deliveryAt ?? null, updatedAt: now },
     });
     return this.read(memberId);
+  }
+
+
+  async claimDueOccurrences(workerId: string, limit = 20, now = new Date()) {
+    await this.ensureIndexes();
+    if (!workerId?.trim() || workerId.length > 120) throw new BadRequestException('شناسه پردازشگر معتبر نیست.');
+    const claimed: any[] = [];
+    const leaseUntil = new Date(now.getTime() + 2 * 60 * 1000);
+    for (let index = 0; index < Math.max(1, Math.min(50, limit)); index++) {
+      const result = await this.occurrences.findOneAndUpdate(
+        {
+          status: { $in: ['scheduled', 'processing'] },
+          orderGenerationAt: { $lte: now },
+          cancellationDeadline: { $lte: now },
+          $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }, { leaseUntil: { $exists: false } }],
+        },
+        {
+          $set: { status: 'processing', leaseOwner: workerId, leaseUntil, updatedAt: now },
+          $inc: { attempts: 1 },
+        },
+        { sort: { orderGenerationAt: 1, deliveryAt: 1 }, returnDocument: 'after' },
+      ) as any;
+      const occurrence = result?.value && typeof result.value === 'object' ? result.value : result;
+      if (!occurrence?._id) break;
+      claimed.push(occurrence);
+    }
+    return claimed;
+  }
+
+  async releaseOccurrenceClaim(occurrenceId: Types.ObjectId, workerId: string, error: string, retryable = true) {
+    await this.ensureIndexes();
+    const current = await this.occurrences.findOne({ _id: occurrenceId, status: 'processing', leaseOwner: workerId });
+    if (!current) throw new ConflictException('مالکیت پردازش این نوبت معتبر نیست.');
+    const nextStatus = retryable && Number(current.attempts ?? 0) < 5 ? 'scheduled' : 'blocked';
+    const result = await this.occurrences.updateOne(
+      { _id: occurrenceId, status: 'processing', leaseOwner: workerId },
+      {
+        $set: {
+          status: nextStatus, lastError: String(error).slice(0, 1000),
+          leaseOwner: null, leaseUntil: null, updatedAt: new Date(),
+        },
+      },
+    );
+    if (!result.modifiedCount) throw new ConflictException('وضعیت نوبت هم‌زمان تغییر کرده است.');
+    return { status: nextStatus };
+  }
+
+  async completeOccurrence(occurrenceId: Types.ObjectId, workerId: string, orderId: string) {
+    await this.ensureIndexes();
+    const current = await this.occurrences.findOne({ _id: occurrenceId });
+    if (!current) throw new NotFoundException('نوبت تحویل پیدا نشد.');
+    if (current.status === 'order_created' && current.orderId === orderId) return current;
+    const result = await this.occurrences.updateOne(
+      { _id: occurrenceId, status: 'processing', leaseOwner: workerId, orderId: null },
+      {
+        $set: {
+          status: 'order_created', orderId, lastError: null,
+          leaseOwner: null, leaseUntil: null, updatedAt: new Date(),
+        },
+      },
+    );
+    if (!result.modifiedCount) throw new ConflictException('ثبت ارتباط سفارش با نوبت انجام نشد.');
+    await this.subscriptions.updateOne(
+      { _id: current.subscriptionId, 'discount.firstOrderCompleted': false },
+      { $set: { 'discount.firstOrderCompleted': true, updatedAt: new Date() } },
+    );
+    return this.occurrences.findOne({ _id: occurrenceId });
   }
 
   async adminList(query: Record<string, unknown>) {

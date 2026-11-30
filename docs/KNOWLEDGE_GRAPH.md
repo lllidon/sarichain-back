@@ -63,6 +63,7 @@ flowchart TD
 - **locations**: province/city datasets and query endpoints.
 - **organization**: branch/profile configuration, branch-scoped orders, transport orders and tariffs.
 - **inspections**: producer inspection requests, approved inspector profiles, distance/specialty matching, inspector opportunity board, assignment decisions, field reports and Karsha rewards.
+- **visitor-tracking**: session-scoped visitor IDs, authenticated member page/cart/order events, six-month TTL retention, and management-only read APIs for visitor/session/activity/audit records.
 
 ## Important data/contract relationships
 - Catalog collections: `products`, `categories`, `brands`, shared `tags`. Categories are hierarchical; product variants refer to a master product; offers are producer-owned and are distinct from catalog product records.
@@ -122,6 +123,17 @@ flowchart TD
 - `POST /web/inspections/requests/:id/volunteer` atomically claims an open request for the eligible inspector and creates an `offered` assignment. The inspector then selects one of the producer's time slots and confirms it through `PATCH /web/inspections/assignments/:id/decision`.
 - Expired or declined claims return the request to the open board and exclude that inspector from the same request. Assignment capacity, eligibility, request state and distance are enforced by the backend.
 - The admin panel continues to review inspector applications and submitted reports; the opportunity board itself is in `sarichain-web`.
+
+## Visitor tracking and activity history
+
+- `src/modules/visitor-tracking/visitor-tracking.module.ts` owns the website tracking contract and the management-only read API. The module is registered in `src/app.module.ts` and uses `MarketplaceAccounts` to derive member identity from a valid marketplace bearer token; clients never submit a trusted `memberId`.
+- Collections: `visitor_profiles`, `web_sessions`, `activity_events`, and `audit_logs`. TTL indexes retain records for 183 days (approximately six months); indexes support visitor/member/session/event-time lookups and event idempotency.
+- Guest policy is essential-only: a browser-session `visitorId` and `sessionId` are recorded with session start timestamps only. Guest page paths, page durations, referrers, user-agent/device details, search terms, cart mutations and product behavior are not collected. No IP or MAC address is stored.
+- After successful marketplace login the website rotates/deletes the guest IDs before creating a new member session. Guest profiles are never merged into member profiles. Member sessions are keyed to the authenticated `memberId`; page views, active visible-page duration, product/category/cart/weekly-basket/search and verified order-created events are stored in `activity_events`.
+- Member device data is a coarse browser/OS/device summary derived server-side from User-Agent; the raw User-Agent is not stored. Page paths exclude query strings. Search terms are length-limited and phone/email-like values are discarded.
+- Authentication success/failure for marketplace members and panel users, plus member session start/end, are stored separately in `audit_logs`. Passwords, tokens, raw login identifiers, IPs and MAC addresses are never written to these logs.
+- Web ingestion endpoints: `POST /web/tracking/session/start`, `POST /web/tracking/events`, and `POST /web/tracking/session/end`. Management-only reads: `GET /tracking/visitors`, `/tracking/sessions`, `/tracking/events`, and `/tracking/audit`; they require `AccessTokenGuard` and `AdminGuard` (management role).
+- Event DTOs are allowlisted/versioned and require UUID `eventId`; a unique event index makes retries idempotent. Session IDs are also idempotent. Do not add campaign execution, scoring, offers or messaging to this phase.
 
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.

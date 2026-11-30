@@ -6,7 +6,7 @@ import { MarketplaceAccounts } from '../members/marketplace-account.service';
 
 const retentionSeconds = 183 * 24 * 60 * 60;
 const eventNames = [
-  'page_view', 'page_engagement', 'view_item', 'view_category', 'search',
+  'page_view', 'page_engagement', 'view_item', 'view_category', 'view_cart', 'view_weekly_basket', 'search',
   'cart_add', 'cart_reduce', 'cart_remove', 'cart_quantity_change', 'cart_clear',
   'weekly_basket_add', 'weekly_basket_remove', 'weekly_basket_quantity_change', 'weekly_basket_clear',
   'checkout_started', 'order_created',
@@ -93,6 +93,10 @@ export class VisitorTrackingService implements OnModuleInit {
     const member = authorization ? await this.accounts.requireMember(authorization) : null;
     const actorType = member ? 'member' : 'guest';
     const memberId = member?._id.toString();
+    const existingVisitor = await this.visitors.findOne({ _id: input.visitorId });
+    if (existingVisitor && (existingVisitor.actorType !== actorType || (existingVisitor.memberId ?? null) !== (memberId ?? null))) {
+      throw new ConflictException('شناسه بازدیدکننده متعلق به نشست دیگری است؛ شناسه تازه ایجاد کنید.');
+    }
     const existing = await this.sessions.findOne({ _id: input.sessionId });
     if (existing && (existing.actorType !== actorType || (existing.memberId ?? null) !== (memberId ?? null) || existing.visitorId !== input.visitorId)) {
       throw new ConflictException('شناسه نشست با هویت فعلی سازگار نیست؛ نشست تازه ایجاد کنید.');
@@ -108,21 +112,22 @@ export class VisitorTrackingService implements OnModuleInit {
       }, ...(memberId ? { $set: { lastSeenAt: now } } : {}) },
       { upsert: true },
     );
-    if (created.upsertedCount) {
-      await this.visitors.updateOne(
-        { _id: input.visitorId },
-        { $setOnInsert: {
+    await this.visitors.updateOne(
+      { _id: input.visitorId },
+      {
+        $setOnInsert: {
           _id: input.visitorId, visitorId: input.visitorId, actorType,
           ...(memberId && { memberId }),
-          firstSeenAt: now, createdAt: now,
-        }, $set: { lastSeenAt: now }, $inc: { sessionCount: 1 } },
-        { upsert: true },
-      );
-      if (memberId) await this.audit.insertOne({
-        eventId: randomUUID(), eventName: 'member_session_started', actorType: 'member',
-        actorId: memberId, occurredAt: now, createdAt: now,
-      });
-    }
+          firstSeenAt: now, lastSeenAt: now, createdAt: now, sessionCount: 1,
+        },
+        ...(memberId ? { $set: { lastSeenAt: now } } : {}),
+      },
+      { upsert: true },
+    );
+    if (created.upsertedCount && memberId) await this.audit.insertOne({
+      eventId: randomUUID(), eventName: 'member_session_started', actorType: 'member',
+      actorId: memberId, occurredAt: now, createdAt: now,
+    });
     return { visitorId: input.visitorId, sessionId: input.sessionId, actorType };
   }
 

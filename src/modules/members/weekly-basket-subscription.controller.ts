@@ -45,7 +45,8 @@ export class WebWeeklyBasketSubscriptionController {
   @Get()
   async read(@Headers('authorization') authorization?: string) {
     const member = await this.accounts.requireMember(authorization);
-    return this.subscriptions.read(member._id);
+    const snapshot = await this.subscriptions.read(member._id);
+    return { ...snapshot, addresses: member.deliveryAddresses ?? [] };
   }
 
   @Post()

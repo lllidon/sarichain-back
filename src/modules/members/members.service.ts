@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Error as MongoError, Model, Types } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, Error as MongoError, Model, Types } from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import type { AccessContext } from '../auth/access';
 import { LocationsService } from '../locations/locations.service';
 import { Branch, Profile } from '../organization/organization.schemas';
@@ -31,6 +32,7 @@ export class MembersService {
     @InjectModel(Branch.name) private readonly branches: Model<Branch>,
     @InjectModel(Profile.name) private readonly profiles: Model<Profile>,
     private readonly locations: LocationsService,
+    @InjectConnection() private readonly connection: Connection,
   ) {
     this.models = {
       [MemberGroup.Users]: users as Model<MemberRecord>,
@@ -38,6 +40,27 @@ export class MembersService {
       [MemberGroup.Producers]: marketplace as Model<MemberRecord>,
       [MemberGroup.Services]: marketplace as Model<MemberRecord>,
     };
+  }
+
+  private async writeMemberAudit(
+    eventName: 'member_created' | 'member_updated',
+    targetId: string,
+    actor: string | undefined,
+    group: MemberGroup,
+    data: Record<string, unknown>,
+  ) {
+    const now = new Date();
+    const changedFields = Object.keys(data).filter(field => field !== 'passwordHash');
+    try {
+      await this.connection.db!.collection('audit_logs').insertOne({
+        eventId: randomUUID(), eventName,
+        actorType: actor ? 'panel_user' : 'system',
+        ...(actor && { actorId: actor }),
+        targetType: group === MemberGroup.Users ? 'panel_user' : 'marketplace_member',
+        targetId, occurredAt: now, createdAt: now,
+        metadata: { memberGroup: group, changedFields, passwordChanged: Object.hasOwn(data, 'passwordHash') },
+      });
+    } catch { /* Member CRUD must not fail if audit storage is temporarily unavailable. */ }
   }
 
   async list(group: MemberGroup, { search, limit, page }: CatalogQueryDto, access: AccessContext) {
@@ -287,9 +310,11 @@ export class MembersService {
         if (changedPhone && existing.phone) {
           await this.phones.deleteOne({ _id: existing.phone, group: registryGroup, memberId: memberId.toString() });
         }
+        await this.writeMemberAudit('member_updated', memberId.toString(), actor, group, data);
         return updated;
       }
       await model.create({ ...data, _id: memberId });
+      await this.writeMemberAudit('member_created', memberId.toString(), actor, group, data);
       return await model.findById(memberId).select('-passwordHash').lean();
     } catch (error) {
       if (changedPhone && !await model.exists({ _id: memberId, phone })) {

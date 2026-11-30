@@ -1,6 +1,8 @@
 import { CartModule } from '../cart/cart.module';
 import { WebCartController } from './web-cart.controller';
 import { WebWeeklyBasketController } from './web-weekly-basket.controller';
+import { WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController } from './weekly-basket-subscription.controller';
+import { WeeklyBasketSubscriptionService } from './weekly-basket-subscription.service';
 import { Module } from '@nestjs/common';
 import { ProductsModule } from '../products/products.module';
 import { WebWorkspaceController } from './web-workspace.controller';
@@ -29,8 +31,8 @@ import { SellerFulfillmentService } from './seller-fulfillment.service';
 
 @Module({
   imports: [CartModule, ProductsModule, AuthModule, OrganizationModule, LocationsModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]), MongooseModule.forFeature(memberModels)],
-  controllers: [MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, WebCartController, WebWeeklyBasketController, InventoryController],
-  providers: [MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService],
+  controllers: [MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
+  providers: [MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, WeeklyBasketSubscriptionService],
   exports: [MarketplaceAccounts],
 })
 export class MembersModule {}

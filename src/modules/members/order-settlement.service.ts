@@ -57,7 +57,7 @@ export class OrderSettlementService {
     const totalMinor = order.total;
     const shippingFee = Number(order.delivery?.fee ?? 0);
     const shippingMinor = toMinor(shippingFee);
-    if (!Number.isSafeInteger(customerSubtotalMinor) || !Number.isSafeInteger(totalMinor) ||
+    if (!Number.isSafeInteger(producerTotalMinor) || !Number.isSafeInteger(customerSubtotalMinor) || !Number.isSafeInteger(totalMinor) ||
         producerTotalMinor > customerSubtotalMinor || producerTotalMinor + shippingMinor > totalMinor) {
       throw new ConflictException('مجموع سهم تولیدکننده، حمل و مبلغ پرداخت‌شده با هم سازگار نیست.');
     }

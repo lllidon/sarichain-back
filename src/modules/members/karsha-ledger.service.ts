@@ -1,7 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, ClientSession, Types } from 'mongoose';
-import { runWithOptionalTransaction } from '../../database/transactions';
 
 const ANNUAL_DECAY_RATE = 0.002;
 const PRECISION = 100_000_000;
@@ -26,6 +25,24 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
   private get lots() { return this.db.collection<any>('karsha_wallet_lots'); }
   private get ledger() { return this.db.collection<any>('karsha_ledger'); }
   private get policies() { return this.db.collection<any>('karsha_policy'); }
+
+  private async postFinancialJournal(session: ClientSession | undefined, memberId: Types.ObjectId, amount: number, direction: 'credit' | 'debit', key: string, reason: string, type: string) {
+    const journals = this.db.collection<any>('financial_journals');
+    const journalEntries = this.db.collection<any>('financial_entries');
+    const idempotencyKey = 'legacy-karsha:' + key;
+    if (await journals.findOne({ idempotencyKey }, { session })) return;
+    const atoms = BigInt(Math.round(amount * PRECISION));
+    const wallet = 'member_wallet:' + memberId.toString();
+    const counter = direction === 'credit' ? 'karsa_issuance_control' : 'karsa_redemption_control';
+    const lines = direction === 'credit'
+      ? [{ accountCode: counter, currency: 'KARSA', debitMinor: atoms.toString(), creditMinor: '0' }, { accountCode: wallet, currency: 'KARSA', debitMinor: '0', creditMinor: atoms.toString(), memberId: memberId.toString() }]
+      : [{ accountCode: wallet, currency: 'KARSA', debitMinor: atoms.toString(), creditMinor: '0', memberId: memberId.toString() }, { accountCode: counter, currency: 'KARSA', debitMinor: '0', creditMinor: atoms.toString() }];
+    const now = new Date();
+    const journalId = new Types.ObjectId();
+    const entries = lines.map((line, index) => ({ _id: new Types.ObjectId(), journalId, lineNo: index + 1, ...line, createdAt: now }));
+    await journals.insertOne({ _id: journalId, journalNumber: 'FIN-' + now.getTime() + '-' + journalId.toString().slice(-6), idempotencyKey, sourceType: type, sourceId: key, description: reason, status: 'posted', entries, actorId: 'legacy-karsha', createdAt: now, postedAt: now }, { session });
+    await journalEntries.insertMany(entries, { session, ordered: true });
+  }
 
   async onModuleInit() {
     await Promise.all([
@@ -72,8 +89,19 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
     return this.readPolicy();
   }
 
-  private async inTransaction<T>(work: (session: ClientSession | undefined) => Promise<T>): Promise<T> {
-    return runWithOptionalTransaction(this.connection, work);
+  private async inTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+    const hello = await this.db.admin().command({ hello: 1 });
+    if (typeof hello.setName !== 'string' && hello.msg !== 'isdbgrid') {
+      throw new ServiceUnavailableException('عملیات کارسا تا زمان فعال‌سازی MongoDB Replica Set غیرفعال است.');
+    }
+    const session = await this.connection.startSession();
+    try {
+      let result!: T;
+      await session.withTransaction(async () => { result = await work(session); }, {
+        readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }, readPreference: 'primary',
+      });
+      return result;
+    } finally { await session.endSession(); }
   }
 
   async credit(memberId: string, amount: number, options: { reason: string; actor?: string; idempotencyKey: string; kind?: string; markOnboarding?: boolean }) {
@@ -107,6 +135,7 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
         amount, balanceAfter: balance, reason: options.reason.trim(), actor: options.actor || null,
         idempotencyKey: options.idempotencyKey, createdAt: now, rateTomanPerKarsha: policy.rateTomanPerKarsha ?? null };
       await this.ledger.insertOne(transaction, { session });
+      await this.postFinancialJournal(session, memberObjectId, amount, 'credit', options.idempotencyKey, options.reason.trim(), options.kind || 'credit');
       return { duplicate: false, transaction, balance };
       });
     } catch (error) {
@@ -163,6 +192,7 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
         allocations, idempotencyKey: options.idempotencyKey, createdAt: new Date(),
         rateTomanPerKarsha: policy.rateTomanPerKarsha ?? null };
       await this.ledger.insertOne(transaction, { session });
+      await this.postFinancialJournal(session, memberObjectId, amount, 'debit', options.idempotencyKey, options.reason.trim(), options.type || 'debit');
       return { duplicate: false, transaction, balance: balanceAfter };
       });
     } catch (error) {
@@ -211,6 +241,7 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
             balanceAfter, reason: 'کاهش ماهانه کارسا طبق سیاست ۰٫۲ درصد سالانه', actor: 'system',
             idempotencyKey, createdAt: now, rateTomanPerKarsha: policy.rateTomanPerKarsha ?? null,
           } }, { upsert: true, session });
+          await this.postFinancialJournal(session, memberId, charge, 'debit', idempotencyKey, 'کاهش ماهانه کارسا طبق سیاست ۰٫۲ درصد سالانه', 'decay');
         }
       });
     }
@@ -249,6 +280,7 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
         amount: difference, balanceAfter: balance, reason: 'انتقال موجودی قبلی به دفتر کل کارسا',
         actor: 'system', idempotencyKey: 'legacy-migration:' + memberId.toString() + ':' + now.getTime(),
         createdAt: now, rateTomanPerKarsha: policy.rateTomanPerKarsha ?? null }, { session });
+      await this.postFinancialJournal(session, memberId, difference, 'credit', 'legacy-migration:' + memberId.toString(), 'انتقال موجودی قبلی به دفتر کل کارسا', 'migration');
       });
     } catch (error) {
       if (!duplicateKey(error)) throw error;

@@ -429,13 +429,16 @@ export class FinancialCoreService implements OnModuleInit {
   }
 
   async adminDashboard() {
-    const [deposits, withdrawals, members, rate] = await Promise.all([
+    const [deposits, withdrawals, members, reserved, rate] = await Promise.all([
       this.deposits.aggregate([{ $group: { _id: '$status', count: { $sum: 1 }, amountToman: { $sum: '$amountToman' } } }]).toArray(),
       this.withdrawals.aggregate([{ $group: { _id: '$status', count: { $sum: 1 }, amountToman: { $sum: '$amountToman' }, amountKarsa: { $sum: '$amountKarsa' } } }]).toArray(),
       this.members.aggregate([{ $group: { _id: null, totalKarsa: { $sum: { $ifNull: ['$karshaBalance', 0] } }, customers: { $sum: 1 } } }]).toArray(),
+      this.wallets.aggregate([{ $group: { _id: null, reservedKarsa: { $sum: '$reservedKarsa' } } }]).toArray(),
       this.currentRate().catch(() => null),
     ]);
-    return { deposits, withdrawals, wallets: { totalKarsa: Number(members[0]?.totalKarsa || 0), customers: members[0]?.customers || 0 },
+    const availableKarsa = Number(members[0]?.totalKarsa || 0);
+    const reservedKarsa = Number(reserved[0]?.reservedKarsa || 0);
+    return { deposits, withdrawals, wallets: { availableKarsa, reservedKarsa, totalKarsa: availableKarsa + reservedKarsa, customers: members[0]?.customers || 0 },
       currentRate: rate ? { rateTomanPerKarsha: rate.rateTomanPerKarsha, effectiveFrom: rate.effectiveFrom, version: rate.version } : null };
   }
 

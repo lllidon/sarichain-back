@@ -148,7 +148,10 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (duplicateKey(error)) {
         const existing = await this.ledger.findOne({ idempotencyKey: options.idempotencyKey });
-        if (existing) return { duplicate: true, transaction: existing };
+        if (existing) {
+          await this.postFinancialJournal(undefined, memberObjectId, amount, 'credit', options.idempotencyKey, options.reason.trim(), options.kind || 'credit', options.counterAccountCode);
+          return { duplicate: true, transaction: existing };
+        }
       }
       throw error;
     }
@@ -208,7 +211,10 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (duplicateKey(error)) {
         const existing = await this.ledger.findOne({ idempotencyKey: options.idempotencyKey });
-        if (existing) return { duplicate: true, transaction: existing };
+        if (existing) {
+          await this.postFinancialJournal(undefined, memberObjectId, amount, 'debit', options.idempotencyKey, options.reason.trim(), options.type || 'debit', options.counterAccountCode);
+          return { duplicate: true, transaction: existing };
+        }
       }
       throw error;
     }

@@ -43,6 +43,7 @@ export type BasketDeliveryQuote = {
   breakdown: { transportKar: number; coldChainKar: number; handlingKar: number };
   routeLabel: string;
   defaultsApplied: Array<{ productId: string; productName: string; unitWeightKg: number; unitVolumeLiters: number; defaultWeight: boolean; defaultVolume: boolean; densityKgM3: number }>;
+  pickupLocations?: Array<{ label: string; latitude: number; longitude: number }>;
 };
 
 function dayAt(start: Date, offset: number) {
@@ -62,7 +63,7 @@ function roundKar(value: number) {
   return Math.round(value * 10000) / 10000;
 }
 
-export function selfPickupDeliveryOption(now = new Date()): BasketDeliveryQuote {
+export function selfPickupDeliveryOption(now = new Date(), pickupLocations: Array<{ label: string; latitude: number; longitude: number }> = []): BasketDeliveryQuote {
   const today = dateFormatter.format(now);
   const start = new Date(today + 'T12:00:00Z');
   const windows = Array.from({ length: 7 }, (_, index) => {
@@ -74,7 +75,7 @@ export function selfPickupDeliveryOption(now = new Date()): BasketDeliveryQuote 
     routeMode: 'self_pickup', distanceKm: 0, routingPending: false,
     refrigerated: false, fragile: false,
     breakdown: { transportKar: 0, coldChainKar: 0, handlingKar: 0 },
-    routeLabel: 'دریافت حضوری از محل تولیدکنندگان', defaultsApplied: [],
+    routeLabel: 'دریافت حضوری از محل تولیدکنندگان', defaultsApplied: [], pickupLocations,
   };
 }
 
@@ -109,6 +110,7 @@ export async function quoteBasketDelivery(
   const parentMap = new Map(parents.map(product => [String(product._id), product]));
 
   if (!destination) {
+    const pickupLocations = new Map<string, { label: string; latitude: number; longitude: number }>();
     for (const line of lines) {
       const product = productMap.get(line.productId.toLowerCase());
       if (!product) throw new BadRequestException('یکی از محصولات سبد برای دریافت از محل تولیدکننده در دسترس نیست.');
@@ -119,8 +121,12 @@ export async function quoteBasketDelivery(
           !Number.isFinite(offer.pickupLocation.longitude)) {
         throw new BadRequestException('برای دریافت مستقیم، موقعیت بارگیری یکی از تولیدکنندگان ثبت نشده است.');
       }
+      const location = offer.pickupLocation;
+      const key = String(location.id ?? [location.latitude, location.longitude].join(':'));
+      pickupLocations.set(key, { label: String(location.title ?? offer.name ?? 'محل تولیدکننده'),
+        latitude: Number(location.latitude), longitude: Number(location.longitude) });
     }
-    return [selfPickupDeliveryOption(now)];
+    return [selfPickupDeliveryOption(now, [...pickupLocations.values()])];
   }
 
   type PickupGroup = { point: DeliveryPoint; label: string; weightKg: number; volumeM3: number; refrigerated: boolean; fragile: boolean; temperatureBand: string };
@@ -295,7 +301,9 @@ export async function quoteBasketDelivery(
       routeLabel: routeMode === 'hub' ? 'تجمیع در مرکز ساری‌چین' : 'ارسال مستقیم از تولیدکنندگان', defaultsApplied,
     };
   }));
-  return [...results, selfPickupDeliveryOption(now)];
+  return [...results, selfPickupDeliveryOption(now, [...groups.values()].map(group => ({
+    label: group.label, latitude: group.point.latitude, longitude: group.point.longitude,
+  })))];
 }
 
 

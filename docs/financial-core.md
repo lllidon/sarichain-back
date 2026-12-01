@@ -23,10 +23,12 @@ All members of the replica set should be on independent hosts for host-level fau
 
     FINANCIAL_TEST_GATEWAY_ENABLED=true
     FINANCIAL_TEST_GATEWAY_SECRET=<at-least-32-random-characters>
+    FINANCIAL_DATA_ENCRYPTION_KEY=<64-hex-character-AES-256-key>
     WEB_BASE_URL=https://your-web-host.example
 
 - Keep FINANCIAL_TEST_GATEWAY_ENABLED=true only in development or an explicitly isolated staging environment.
 - The gateway uses an HMAC-derived, opaque token and stores only its SHA-256 hash.
+- Bank IBAN and account-holder details are encrypted with AES-256-GCM using FINANCIAL_DATA_ENCRYPTION_KEY; keep this key in a secret manager and back it up separately from the database.
 - The landing page offers only test confirm and cancel actions. It does not collect card data, connect to a bank, or move real money.
 - Test confirmation posts to the backend and creates journal entries labelled with testMode: true and the test_gateway_clearing account.
 - Do not use test-gateway journals as proof of actual bank settlement.
@@ -42,7 +44,7 @@ Every deposit or withdrawal snapshots the approved rate version and the resultin
 
 1. Deploy a MongoDB replica set and verify hello.setName is returned by the application's connection.
 2. Set MONGODB_MODE=replica and the replica-set URI.
-3. Set a random FINANCIAL_TEST_GATEWAY_SECRET of at least 32 characters and the public WEB_BASE_URL.
+3. Set a random FINANCIAL_TEST_GATEWAY_SECRET of at least 32 characters, a 32-byte AES key encoded as 64 hex characters in FINANCIAL_DATA_ENCRYPTION_KEY, and the public WEB_BASE_URL.
 4. Enable the test gateway only in a non-production environment.
 5. Sign in as an authorized management user.
 6. Create an initial rate proposal with baseRateToman and rateTomanPerKarsha, then approve it.

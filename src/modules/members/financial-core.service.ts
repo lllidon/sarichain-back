@@ -606,20 +606,47 @@ export class FinancialCoreService implements OnModuleInit {
   }
 
   async runReconciliation(actorId: string) {
-    const [members, lotRows, reservedRows] = await Promise.all([
+    const [members, lotRows, walletRows, withdrawalRows] = await Promise.all([
       this.members.find({ karshaBalance: { $ne: 0 } }, { projection: { _id: 1, karshaBalance: 1 } }).toArray(),
       this.lots.aggregate([{ $group: { _id: '$memberId', total: { $sum: '$remainingAmount' } } }]).toArray(),
-      this.wallets.aggregate([{ $group: { _id: null, total: { $sum: '$reservedKarsa' } } }]).toArray(),
+      this.wallets.find({}).toArray(),
+      this.withdrawals.aggregate([
+        { $match: { status: { $in: ['pending', 'approved'] } } },
+        { $group: { _id: '$memberId', total: { $sum: '$amountKarsa' } } },
+      ]).toArray(),
     ]);
     const lotsByMember = new Map(lotRows.map(row => [String(row._id), Number(row.total || 0)]));
+    const reservedByMember = new Map(walletRows.map(row => [String(row.memberId), Number(row.reservedKarsa || 0)]));
+    const withdrawalByMember = new Map(withdrawalRows.map(row => [String(row._id), Number(row.total || 0)]));
+    const journalWalletBalances = new Map<string, { debit: bigint; credit: bigint }>();
+    const walletEntryCursor = this.entries.find({ currency: 'KARSA', accountCode: { $regex: '^member_wallet:' } }, {
+      projection: { accountCode: 1, debitMinor: 1, creditMinor: 1 },
+    });
+    for await (const entry of walletEntryCursor) {
+      const current = journalWalletBalances.get(entry.accountCode) || { debit: 0n, credit: 0n };
+      current.debit += BigInt(entry.debitMinor || '0');
+      current.credit += BigInt(entry.creditMinor || '0');
+      journalWalletBalances.set(entry.accountCode, current);
+    }
     const issues: Array<Record<string, unknown>> = [];
     let walletCount = 0;
     for (const member of members) {
       walletCount += 1;
+      const memberId = String(member._id);
       const balance = Number(member.karshaBalance || 0);
-      const lotBalance = lotsByMember.get(String(member._id)) || 0;
+      const lotBalance = lotsByMember.get(memberId) || 0;
+      const journalBalance = journalWalletBalances.get('member_wallet:' + memberId) || { debit: 0n, credit: 0n };
+      const journalKarsa = Number(journalBalance.credit - journalBalance.debit) / Number(KARSA_SCALE);
+      const reserved = reservedByMember.get(memberId) || 0;
+      const openWithdrawal = withdrawalByMember.get(memberId) || 0;
       if (Math.abs(balance - lotBalance) > 0.00000001) {
-        issues.push({ kind: 'wallet_lot_mismatch', memberId: String(member._id), memberBalance: balance, lotBalance });
+        issues.push({ kind: 'wallet_lot_mismatch', memberId, memberBalance: balance, lotBalance });
+      }
+      if (Math.abs(balance - journalKarsa) > 0.00000001) {
+        issues.push({ kind: 'wallet_ledger_mismatch', memberId, memberBalance: balance, journalBalance: journalKarsa });
+      }
+      if (Math.abs(reserved - openWithdrawal) > 0.00000001) {
+        issues.push({ kind: 'withdrawal_reserve_mismatch', memberId, walletReserved: reserved, openWithdrawal });
       }
     }
     let journalCount = 0;
@@ -651,8 +678,10 @@ export class FinancialCoreService implements OnModuleInit {
       summary: {
         walletsChecked: walletCount, journalsChecked: journalCount,
         walletLotMismatches: issues.filter(item => item.kind === 'wallet_lot_mismatch').length,
+        walletLedgerMismatches: issues.filter(item => item.kind === 'wallet_ledger_mismatch').length,
+        withdrawalReserveMismatches: issues.filter(item => item.kind === 'withdrawal_reserve_mismatch').length,
         unbalancedJournals: journalIssueCount,
-        reservedKarsa: Number(reservedRows[0]?.total || 0),
+        reservedKarsa: walletRows.reduce((sum, item) => sum + Number(item.reservedKarsa || 0), 0),
       },
       issues: issues.slice(0, 500),
     };

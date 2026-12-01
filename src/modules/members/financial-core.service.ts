@@ -44,7 +44,6 @@ export class FinancialCoreService implements OnModuleInit {
       this.withdrawals.createIndex({ idempotencyKey: 1 }, { unique: true }),
       this.payments.createIndex({ tokenHash: 1 }, { unique: true }),
       this.deposits.createIndex({ 'bankTransfer.trackingCode': 1 }, { unique: true, partialFilterExpression: { 'bankTransfer.trackingCode': { $type: 'string' } }, name: 'uniq_bank_transfer_tracking_code' }),
-      this.payments.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.rates.createIndex({ status: 1, effectiveFrom: -1 }),
       this.audit.createIndex({ createdAt: -1, actorId: 1 }),
       this.wallets.createIndex({ memberId: 1 }, { unique: true }),
@@ -339,6 +338,7 @@ export class FinancialCoreService implements OnModuleInit {
 
   async createWithdrawal(memberId: string, input: any, idempotencyKey: string) {
     const atoms = this.toKarsaAtoms(input.amountKarsa);
+    if (atoms < KARSA_SCALE) throw new BadRequestException('حداقل مقدار نقد کردن ۱ کارسا است.');
     if (!idempotencyKey || idempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
     const rate = await this.currentRate();
     const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
@@ -470,7 +470,12 @@ export class FinancialCoreService implements OnModuleInit {
         const amount = Number(request.amountKarsa);
         await this.members.updateOne({ _id: memberId }, { $inc: { karshaBalance: amount }, $set: { updatedAt: now } }, { session });
         await this.wallets.updateOne({ memberId }, { $inc: { reservedKarsa: -amount }, $set: { updatedAt: now } }, { session });
-        await this.addKarsaLot(session, memberId, amount, 'withdrawal_release', request._id.toString());
+        for (const allocation of (request.allocations || [])) {
+          await this.lots.updateOne({ _id: allocation.lotId, memberId }, {
+            $inc: { remainingAmount: Number(allocation.amount) },
+            $set: { status: 'active', updatedAt: now },
+          }, { session });
+        }
         const member = await this.members.findOne({ _id: memberId }, { session, projection: { karshaBalance: 1 } });
         await this.legacyLedger.insertOne({ _id: new Types.ObjectId(), memberId, type: 'withdrawal_released',
           amount, balanceAfter: Number(member?.karshaBalance || 0), reason: 'آزادسازی کارسا پس از رد درخواست نقد کردن',

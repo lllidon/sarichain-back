@@ -262,14 +262,26 @@ export class WebOrdersController {
           source: { channel: 'web', requestId: input.requestId, ...(fromCart && { cartRevision: input.cartRevision }) },
         });
       } catch (persistenceError) {
-        await this.karsha.credit(member.id, total, {
-          kind: 'purchase_refund', reason: 'بازگشت خودکار اعتبار سفارش ثبت‌نشده ' + id,
-          idempotencyKey: 'order-refund:creation-failed:' + id, counterAccountCode: escrowAccountCode,
-        }).catch(() => undefined);
+        let refundFailed = false;
+        try {
+          await this.karsha.credit(member.id, total, {
+            kind: 'purchase_refund', reason: 'بازگشت خودکار اعتبار سفارش ثبت‌نشده ' + id,
+            idempotencyKey: 'order-refund:creation-failed:' + id, counterAccountCode: escrowAccountCode,
+          });
+        } catch {
+          refundFailed = true;
+        }
         await this.connection.db!.collection<any>('orders').updateOne({ _id: id, status: { $in: ['creating', 'pending'] } },
           { $set: { status: 'cancelled', updatedAt: new Date() } }).catch(() => undefined);
         await this.connection.db!.collection<any>('orderMeta').updateOne({ _id: id },
-          { $set: { 'payment.status': 'refunded', 'payment.settlementStatus': 'refunded', updatedAt: new Date() } }).catch(() => undefined);
+          { $set: {
+            'payment.status': refundFailed ? 'refund_pending' : 'refunded',
+            'payment.settlementStatus': refundFailed ? 'refund_pending' : 'refunded',
+            'payment.refundAttemptedAt': new Date(), updatedAt: new Date(),
+          }, $setOnInsert: { orderId: id, createdAt: new Date() } }, { upsert: true }).catch(() => undefined);
+        if (refundFailed) {
+          throw new ConflictException('سفارش ثبت نشد و بازگشت کارسا نیازمند بررسی پشتیبانی است.');
+        }
         throw persistenceError;
       }
       await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.order.persisted', status: 'succeeded', actorId: member._id, correlationId: input.requestId, details: { status: saved.status } });

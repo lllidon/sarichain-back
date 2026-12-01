@@ -638,14 +638,15 @@ export class FinancialCoreService implements OnModuleInit {
       const balance = Number(member.karshaBalance || 0);
       const lotBalance = lotsByMember.get(memberId) || 0;
       const journalBalance = journalWalletBalances.get('member_wallet:' + memberId) || { debit: 0n, credit: 0n };
-      const journalKarsa = Number(journalBalance.credit - journalBalance.debit) / Number(KARSA_SCALE);
+      const memberAtoms = BigInt(Math.round(balance * Number(KARSA_SCALE)));
+      const journalAtoms = journalBalance.credit - journalBalance.debit;
       const reserved = reservedByMember.get(memberId) || 0;
       const openWithdrawal = withdrawalByMember.get(memberId) || 0;
       if (Math.abs(balance - lotBalance) > 0.00000001) {
         issues.push({ kind: 'wallet_lot_mismatch', memberId, memberBalance: balance, lotBalance });
       }
-      if (Math.abs(balance - journalKarsa) > 0.00000001) {
-        issues.push({ kind: 'wallet_ledger_mismatch', memberId, memberBalance: balance, journalBalance: journalKarsa });
+      if (memberAtoms !== journalAtoms) {
+        issues.push({ kind: 'wallet_ledger_mismatch', memberId, memberBalance: balance, memberAtoms: memberAtoms.toString(), journalAtoms: journalAtoms.toString() });
       }
       if (Math.abs(reserved - openWithdrawal) > 0.00000001) {
         issues.push({ kind: 'withdrawal_reserve_mismatch', memberId, walletReserved: reserved, openWithdrawal });

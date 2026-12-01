@@ -245,11 +245,11 @@ export class FinancialCoreService implements OnModuleInit {
     let paymentUrl: string | undefined;
     let token: string | undefined;
     await this.inTransaction(async session => {
-      const existing = await this.deposits.findOne({ scopedIdempotencyKey }, { session });
+      const existing = await this.deposits.findOne({ idempotencyKey: scopedIdempotencyKey }, { session });
       if (existing) {
         if (existing.method === 'test_gateway' && existing.status === 'pending') {
           token = this.paymentToken(existing._id.toString(), scopedIdempotencyKey);
-          const base = (process.env.WEB_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\\/$/, '');
+          const base = (process.env.WEB_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
           paymentUrl = base + '/payment/test-gateway/' + token;
         }
         return;
@@ -260,7 +260,7 @@ export class FinancialCoreService implements OnModuleInit {
         _id: id, memberId: memberObjectId, method, status: 'pending', amountToman,
         amountKarsa: this.karsaNumber(atoms), amountKarsaAtoms: atoms.toString(),
         rateTomanPerKarsha: Number(rate.rateTomanPerKarsha), rateVersionId: rate._id,
-        scopedIdempotencyKey, bankTransfer: method === 'bank_transfer' ? {
+        idempotencyKey: scopedIdempotencyKey, bankTransfer: method === 'bank_transfer' ? {
           trackingCode: String(input.trackingCode || '').trim().slice(0, 100),
           payerName: String(input.payerName || '').trim().slice(0, 120),
           paidAt: input.paidAt ? new Date(input.paidAt) : null,
@@ -285,7 +285,7 @@ export class FinancialCoreService implements OnModuleInit {
       }
       await this.auditEvent(session, 'deposit.created', memberId, id.toString(), { method, amountToman });
     });
-    const deposit = await this.deposits.findOne({ scopedIdempotencyKey });
+    const deposit = await this.deposits.findOne({ idempotencyKey: scopedIdempotencyKey });
     if (!deposit) throw new ConflictException('درخواست شارژ ثبت نشد.');
     return { deposit, paymentUrl };
   }
@@ -366,7 +366,7 @@ export class FinancialCoreService implements OnModuleInit {
     const memberObjectId = new Types.ObjectId(memberId);
     const id = new Types.ObjectId();
     await this.inTransaction(async session => {
-      const existing = await this.withdrawals.findOne({ scopedIdempotencyKey }, { session });
+      const existing = await this.withdrawals.findOne({ idempotencyKey: scopedIdempotencyKey }, { session });
       if (existing) return;
       const member = await this.ensureWallet(session, memberObjectId);
       const available = BigInt(Math.max(0, Math.round(Number(member.karshaBalance || 0) * Number(KARSA_SCALE))));
@@ -397,17 +397,17 @@ export class FinancialCoreService implements OnModuleInit {
       await this.withdrawals.insertOne({
         _id: id, memberId: memberObjectId, status: 'pending', amountKarsa: amount,
         amountKarsaAtoms: atoms.toString(), amountToman, rateTomanPerKarsha: Number(rate.rateTomanPerKarsha),
-        rateVersionId: rate._id, iban: input.iban.replace(/\s/g, '').toUpperCase(),
-        ...this.encryptBankDetails({ iban: input.iban.replace(/\\s/g, '').toUpperCase(), accountHolder: String(input.accountHolder || '').trim().slice(0, 120) }),
-        allocations, scopedIdempotencyKey, createdAt: new Date(), updatedAt: new Date(),
+        rateVersionId: rate._id,
+        ...this.encryptBankDetails({ iban: input.iban.replace(/\s/g, '').toUpperCase(), accountHolder: String(input.accountHolder || '').trim().slice(0, 120) }),
+        allocations, idempotencyKey: scopedIdempotencyKey, createdAt: new Date(), updatedAt: new Date(),
       }, { session });
       await this.legacyLedger.insertOne({
         _id: new Types.ObjectId(), memberId: memberObjectId, type: 'withdrawal_reserved',
         amount: -amount, balanceAfter, reason: 'رزرو کارسا برای درخواست نقد کردن',
-        actor: 'customer', scopedIdempotencyKey: 'withdrawal-reserve:' + id.toString(), createdAt: new Date(),
+        actor: 'customer', idempotencyKey: 'withdrawal-reserve:' + id.toString(), createdAt: new Date(),
       }, { session });
       await this.postJournal(session, {
-        scopedIdempotencyKey: 'withdrawal:reserve:' + id.toString(), sourceType: 'withdrawal_reserved',
+        idempotencyKey: 'withdrawal:reserve:' + id.toString(), sourceType: 'withdrawal_reserved',
         sourceId: id, description: 'رزرو کارسا برای درخواست نقد کردن',
         entries: [
           { accountCode: 'member_wallet:' + memberId, currency: 'KARSA', debitMinor: atoms.toString(), creditMinor: '0', memberId },
@@ -416,7 +416,7 @@ export class FinancialCoreService implements OnModuleInit {
       });
       await this.auditEvent(session, 'withdrawal.created', memberId, id.toString(), { amountKarsa: amount, amountToman });
     });
-    return this.withdrawals.findOne({ scopedIdempotencyKey });
+    return this.withdrawals.findOne({ idempotencyKey: scopedIdempotencyKey });
   }
 
   async listMemberWithdrawals(memberId: string) {

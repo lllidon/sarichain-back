@@ -252,7 +252,10 @@ export class StoreOrdersController {
           actor: request.userId,
         });
         await this.db.collection<any>('orderMeta').updateOne({ _id: id },
-          { $set: { 'payment.status': 'refunded', 'payment.settlementStatus': 'refunded', 'payment.refundedAt': now, updatedAt: now } });
+          { $set: { 'payment.status': 'refunded', 'payment.settlementStatus': 'refunded', 'payment.refundedAt': now, 'shipping.status': 'cancelled', updatedAt: now } });
+      } else {
+        await this.db.collection<any>('orderMeta').updateOne({ _id: id },
+          { $set: { 'shipping.status': 'cancelled', updatedAt: now } });
       }
     }
     await orders.updateOne({ _id: id }, { $set: set });

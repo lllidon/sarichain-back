@@ -353,6 +353,12 @@ export class LogisticsEngineService implements OnModuleInit {
     if (!order) throw new ConflictException('این سفارش دیگر برای پذیرش در دسترس نیست.');
     const alreadyAssigned = order.status === 'driver_assigned' && String(order.delivery?.driverId) === String(driverId);
     if (!policy.enabled && !alreadyAssigned) throw new ConflictException('موتور لجستیک موقتاً غیرفعال است.');
+    if (!alreadyAssigned) {
+      const activeBatch = await this.shipments.findOne({
+        status: 'offered', expiresAt: { $gt: new Date() }, orderIds: orderId,
+      }, { projection: { _id: 1 } });
+      if (activeBatch) throw new ConflictException('این سفارش در یک محموله تجمیعی فعال قرار دارد و به‌صورت تکی قابل پذیرش نیست.');
+    }
     const cargo = await this.cargoForOrder(order);
     if (!cargo) throw new ConflictException('اطلاعات وزن، حجم یا موقعیت سفارش برای تخصیص حمل کامل نیست.');
     const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });

@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { ClientSession, Connection, Types } from 'mongoose';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 
 const KARSA_SCALE = 100_000_000n;
 const MAX_TOMAN = 10_000_000_000_000;
@@ -93,6 +93,25 @@ export class FinancialCoreService implements OnModuleInit {
     const secret = process.env.FINANCIAL_TEST_GATEWAY_SECRET || process.env.JWT_SECRET || '';
     if (secret.length < 32) throw new ServiceUnavailableException('کلید امن درگاه آزمایشی باید حداقل ۳۲ نویسه باشد.');
     return createHmac('sha256', secret).update('test-gateway:' + depositId + ':' + idempotencyKey).digest('hex');
+  }
+
+  private financialEncryptionKey() {
+    const value = process.env.FINANCIAL_DATA_ENCRYPTION_KEY || '';
+    if (!/^[a-f0-9]{64}$/i.test(value)) throw new ServiceUnavailableException('کلید رمزنگاری اطلاعات بانکی تنظیم نشده است.');
+    return Buffer.from(value, 'hex');
+  }
+
+  private encryptBankDetails(value: { iban: string; accountHolder: string }) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.financialEncryptionKey(), iv);
+    const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+    return { bankDetailsEncrypted: encrypted.toString('base64'), bankDetailsIv: iv.toString('base64'), bankDetailsTag: cipher.getAuthTag().toString('base64') };
+  }
+
+  private decryptBankDetails(value: any): { iban: string; accountHolder: string } {
+    const decipher = createDecipheriv('aes-256-gcm', this.financialEncryptionKey(), Buffer.from(value.bankDetailsIv, 'base64'));
+    decipher.setAuthTag(Buffer.from(value.bankDetailsTag, 'base64'));
+    return JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.bankDetailsEncrypted, 'base64')), decipher.final()]).toString('utf8'));
   }
 
   private async currentRate() {
@@ -210,10 +229,11 @@ export class FinancialCoreService implements OnModuleInit {
   }
 
   async createDeposit(memberId: string, input: any, idempotencyKey: string) {
+    const scopedIdempotencyKey = memberId + ':' + idempotencyKey;
     const amountToman = this.toToman(input.amountToman);
     const method = input.method as DepositMethod;
     if (!['test_gateway', 'bank_transfer'].includes(method)) throw new BadRequestException('روش شارژ معتبر نیست.');
-    if (!idempotencyKey || idempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
+    if (!scopedIdempotencyKey || scopedIdempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
     if (method === 'test_gateway' && process.env.FINANCIAL_TEST_GATEWAY_ENABLED !== 'true') throw new ServiceUnavailableException('درگاه آزمایشی هنوز توسط مدیر سامانه فعال نشده است.');
     const rate = await this.currentRate();
     const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
@@ -225,10 +245,10 @@ export class FinancialCoreService implements OnModuleInit {
     let paymentUrl: string | undefined;
     let token: string | undefined;
     await this.inTransaction(async session => {
-      const existing = await this.deposits.findOne({ idempotencyKey }, { session });
+      const existing = await this.deposits.findOne({ scopedIdempotencyKey }, { session });
       if (existing) {
         if (existing.method === 'test_gateway' && existing.status === 'pending') {
-          token = this.paymentToken(existing._id.toString(), idempotencyKey);
+          token = this.paymentToken(existing._id.toString(), scopedIdempotencyKey);
           const base = (process.env.WEB_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\\/$/, '');
           paymentUrl = base + '/payment/test-gateway/' + token;
         }
@@ -240,7 +260,7 @@ export class FinancialCoreService implements OnModuleInit {
         _id: id, memberId: memberObjectId, method, status: 'pending', amountToman,
         amountKarsa: this.karsaNumber(atoms), amountKarsaAtoms: atoms.toString(),
         rateTomanPerKarsha: Number(rate.rateTomanPerKarsha), rateVersionId: rate._id,
-        idempotencyKey, bankTransfer: method === 'bank_transfer' ? {
+        scopedIdempotencyKey, bankTransfer: method === 'bank_transfer' ? {
           trackingCode: String(input.trackingCode || '').trim().slice(0, 100),
           payerName: String(input.payerName || '').trim().slice(0, 120),
           paidAt: input.paidAt ? new Date(input.paidAt) : null,
@@ -253,7 +273,7 @@ export class FinancialCoreService implements OnModuleInit {
       }
       await this.deposits.insertOne(request, { session });
       if (method === 'test_gateway') {
-        token = this.paymentToken(id.toString(), idempotencyKey);
+        token = this.paymentToken(id.toString(), scopedIdempotencyKey);
         const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
         await this.payments.insertOne({
           _id: new Types.ObjectId(), depositId: id, memberId: memberObjectId,
@@ -265,7 +285,7 @@ export class FinancialCoreService implements OnModuleInit {
       }
       await this.auditEvent(session, 'deposit.created', memberId, id.toString(), { method, amountToman });
     });
-    const deposit = await this.deposits.findOne({ idempotencyKey });
+    const deposit = await this.deposits.findOne({ scopedIdempotencyKey });
     if (!deposit) throw new ConflictException('درخواست شارژ ثبت نشد.');
     return { deposit, paymentUrl };
   }
@@ -332,9 +352,10 @@ export class FinancialCoreService implements OnModuleInit {
   }
 
   async createWithdrawal(memberId: string, input: any, idempotencyKey: string) {
+    const scopedIdempotencyKey = memberId + ':' + idempotencyKey;
     const atoms = this.toKarsaAtoms(input.amountKarsa);
     if (atoms < KARSA_SCALE) throw new BadRequestException('حداقل مقدار نقد کردن ۱ کارسا است.');
-    if (!idempotencyKey || idempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
+    if (!scopedIdempotencyKey || scopedIdempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
     const rate = await this.currentRate();
     const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
     const amountToman = Number((atoms * rateMinor) / (KARSA_SCALE * 100n));
@@ -345,7 +366,7 @@ export class FinancialCoreService implements OnModuleInit {
     const memberObjectId = new Types.ObjectId(memberId);
     const id = new Types.ObjectId();
     await this.inTransaction(async session => {
-      const existing = await this.withdrawals.findOne({ idempotencyKey }, { session });
+      const existing = await this.withdrawals.findOne({ scopedIdempotencyKey }, { session });
       if (existing) return;
       const member = await this.ensureWallet(session, memberObjectId);
       const available = BigInt(Math.max(0, Math.round(Number(member.karshaBalance || 0) * Number(KARSA_SCALE))));
@@ -377,16 +398,16 @@ export class FinancialCoreService implements OnModuleInit {
         _id: id, memberId: memberObjectId, status: 'pending', amountKarsa: amount,
         amountKarsaAtoms: atoms.toString(), amountToman, rateTomanPerKarsha: Number(rate.rateTomanPerKarsha),
         rateVersionId: rate._id, iban: input.iban.replace(/\s/g, '').toUpperCase(),
-        accountHolder: String(input.accountHolder || '').trim().slice(0, 120),
-        allocations, idempotencyKey, createdAt: new Date(), updatedAt: new Date(),
+        ...this.encryptBankDetails({ iban: input.iban.replace(/\\s/g, '').toUpperCase(), accountHolder: String(input.accountHolder || '').trim().slice(0, 120) }),
+        allocations, scopedIdempotencyKey, createdAt: new Date(), updatedAt: new Date(),
       }, { session });
       await this.legacyLedger.insertOne({
         _id: new Types.ObjectId(), memberId: memberObjectId, type: 'withdrawal_reserved',
         amount: -amount, balanceAfter, reason: 'رزرو کارسا برای درخواست نقد کردن',
-        actor: 'customer', idempotencyKey: 'withdrawal-reserve:' + id.toString(), createdAt: new Date(),
+        actor: 'customer', scopedIdempotencyKey: 'withdrawal-reserve:' + id.toString(), createdAt: new Date(),
       }, { session });
       await this.postJournal(session, {
-        idempotencyKey: 'withdrawal:reserve:' + id.toString(), sourceType: 'withdrawal_reserved',
+        scopedIdempotencyKey: 'withdrawal:reserve:' + id.toString(), sourceType: 'withdrawal_reserved',
         sourceId: id, description: 'رزرو کارسا برای درخواست نقد کردن',
         entries: [
           { accountCode: 'member_wallet:' + memberId, currency: 'KARSA', debitMinor: atoms.toString(), creditMinor: '0', memberId },
@@ -395,12 +416,12 @@ export class FinancialCoreService implements OnModuleInit {
       });
       await this.auditEvent(session, 'withdrawal.created', memberId, id.toString(), { amountKarsa: amount, amountToman });
     });
-    return this.withdrawals.findOne({ idempotencyKey });
+    return this.withdrawals.findOne({ scopedIdempotencyKey });
   }
 
   async listMemberWithdrawals(memberId: string) {
     const items = await this.withdrawals.find({ memberId: new Types.ObjectId(memberId) }).sort({ createdAt: -1 }).limit(50).toArray();
-    return { items };
+    return { items: items.map(item => { const { bankDetailsEncrypted, bankDetailsIv, bankDetailsTag, ...safe } = item; return safe; }) };
   }
 
   async adminDashboard() {
@@ -424,7 +445,11 @@ export class FinancialCoreService implements OnModuleInit {
     const ids = [...new Set(items.map(item => item.memberId.toString()))].map(id => new Types.ObjectId(id));
     const members = await this.members.find({ _id: { $in: ids } }, { projection: { fullName: 1, phone: 1, organization: 1 } }).toArray();
     const map = new Map(members.map(member => [member._id.toString(), member]));
-    return { items: items.map(item => ({ ...item, member: map.get(item.memberId.toString()) || null })), total, page, limit: 50 };
+    return { items: items.map(item => {
+      const bankDetails = kind === 'withdrawals' ? this.decryptBankDetails(item) : null;
+      const { bankDetailsEncrypted, bankDetailsIv, bankDetailsTag, ...safe } = item;
+      return { ...safe, ...(bankDetails || {}), member: map.get(item.memberId.toString()) || null };
+    }), total, page, limit: 50 };
   }
 
   async reviewDeposit(id: string, actorId: string, status: 'approved' | 'rejected', note = '') {

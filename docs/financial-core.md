@@ -25,6 +25,11 @@ All members of the replica set should be on independent hosts for host-level fau
     FINANCIAL_TEST_GATEWAY_SECRET=<at-least-32-random-characters>
     FINANCIAL_DATA_ENCRYPTION_KEY=<64-hex-character-AES-256-key>
     WEB_BASE_URL=https://your-web-host.example
+    FINANCIAL_DEPOSIT_BANK_NAME=<bank-name>
+    FINANCIAL_DEPOSIT_ACCOUNT_HOLDER=<account-holder>
+    FINANCIAL_DEPOSIT_CARD_NUMBER=<optional-card-number>
+    FINANCIAL_DEPOSIT_IBAN=<optional-iban>
+    FINANCIAL_DEPOSIT_ACCOUNT_NUMBER=<optional-account-number>
 
 - Keep FINANCIAL_TEST_GATEWAY_ENABLED=true only in development or an explicitly isolated staging environment.
 - The gateway uses an HMAC-derived, opaque token and stores only its SHA-256 hash.
@@ -45,14 +50,15 @@ Every deposit or withdrawal snapshots the approved rate version and the resultin
 1. Deploy a MongoDB replica set and verify hello.setName is returned by the application's connection.
 2. Set MONGODB_MODE=replica and the replica-set URI.
 3. Set a random FINANCIAL_TEST_GATEWAY_SECRET of at least 32 characters, a 32-byte AES key encoded as 64 hex characters in FINANCIAL_DATA_ENCRYPTION_KEY, and the public WEB_BASE_URL.
-4. Enable the test gateway only in a non-production environment.
-5. Sign in as an authorized management user.
-6. Create an initial rate proposal with baseRateToman and rateTomanPerKarsha, then approve it.
-7. Test a deposit using the test gateway, verify that it appears in the customer wallet and financial journal, and test cancellation and duplicate confirmation.
-8. Test a bank-transfer deposit, approve/reject it from the panel, and verify duplicate tracking codes are rejected.
-9. Test a withdrawal, rejection/release, approval, and manual settlement with a bank tracking code.
-10. Run the resumable legacy Karsha ledger backfill from the financial panel until it reports complete. This creates idempotent journal documents for historic ledger rows without changing customer balances.
-11. Run a reconciliation of member balances, lots, legacy ledger and financial journal before enabling any real-money operations.
+4. Configure the receiving bank account values above; the customer sees these details before submitting a bank-transfer reference.
+5. Enable the test gateway only in a non-production environment.
+6. Sign in as an authorized management user.
+7. Create an initial rate proposal with baseRateToman and rateTomanPerKarsha, then approve it.
+8. Test a deposit using the test gateway, verify that it appears in the customer wallet and financial journal, and test cancellation and duplicate confirmation.
+9. Test a bank-transfer deposit, approve/reject it from the panel, and verify duplicate tracking codes are rejected.
+10. Test a withdrawal, rejection/release, approval, and manual settlement with a bank tracking code.
+11. Run the resumable legacy Karsha ledger backfill from the financial panel until it reports complete. This creates idempotent journal documents for historic ledger rows without changing customer balances.
+12. Run a reconciliation of member balances, lots, legacy ledger and financial journal before enabling any real-money operations.
 
 ## Important operational limits
 

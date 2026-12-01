@@ -664,4 +664,66 @@ export class FinancialCoreService implements OnModuleInit {
     return result;
   }
 
+  async backfillLegacyLedger(actorId: string) {
+    const migrations = this.col('financial_migrations');
+    const migrationId = 'legacy-karsha-ledger-v1';
+    const state = await migrations.findOne({ _id: migrationId });
+    const filter = state?.lastId ? { _id: { $gt: state.lastId } } : {};
+    const batch = await this.legacyLedger.find(filter).sort({ _id: 1 }).limit(100).toArray();
+    if (!batch.length) {
+      await migrations.updateOne({ _id: migrationId }, {
+        $set: { status: 'completed', completedAt: new Date(), updatedAt: new Date() },
+        $setOnInsert: { processed: 0, skipped: 0, startedAt: new Date() },
+      }, { upsert: true });
+      return { migrationId, done: true, processed: Number(state?.processed || 0), skipped: Number(state?.skipped || 0) };
+    }
+    let processed = 0;
+    let skipped = 0;
+    await this.inTransaction(async session => {
+      for (const legacy of batch) {
+        const memberId = legacy.memberId?.toString?.() || String(legacy.memberId || '');
+        const amount = Number(legacy.amount || 0);
+        if (!Types.ObjectId.isValid(memberId) || !Number.isFinite(amount) || Math.abs(amount) <= 0) {
+          skipped += 1;
+          continue;
+        }
+        const atoms = BigInt(Math.round(Math.abs(amount) * Number(KARSA_SCALE)));
+        if (atoms <= 0n) { skipped += 1; continue; }
+        const key = legacy.idempotencyKey
+          ? 'legacy-karsha:' + String(legacy.idempotencyKey)
+          : 'legacy-karsha-history:' + String(legacy._id);
+        const positive = amount > 0;
+        await this.postJournal(session, {
+          idempotencyKey: key,
+          sourceType: 'legacy_backfill:' + String(legacy.type || 'unknown'),
+          sourceId: legacy._id,
+          description: String(legacy.reason || 'انتقال سابقه قدیمی کارسا').slice(0, 300),
+          actorId: 'legacy-backfill',
+          entries: positive ? [
+            { accountCode: 'karsa_issuance_control', currency: 'KARSA', debitMinor: atoms.toString(), creditMinor: '0' },
+            { accountCode: 'member_wallet:' + memberId, currency: 'KARSA', debitMinor: '0', creditMinor: atoms.toString(), memberId },
+          ] : [
+            { accountCode: 'member_wallet:' + memberId, currency: 'KARSA', debitMinor: atoms.toString(), creditMinor: '0', memberId },
+            { accountCode: 'karsa_redemption_control', currency: 'KARSA', debitMinor: '0', creditMinor: atoms.toString() },
+          ],
+          metadata: { legacyLedgerId: String(legacy._id), legacyType: legacy.type || null, legacyBalanceAfter: legacy.balanceAfter ?? null },
+        });
+        processed += 1;
+      }
+      await migrations.updateOne({ _id: migrationId }, {
+        $set: { lastId: batch[batch.length - 1]._id, status: 'running', updatedAt: new Date(), startedBy: actorId },
+        $setOnInsert: { startedAt: new Date() },
+        $inc: { processed, skipped },
+      }, { upsert: true, session });
+      await this.auditEvent(session, 'migration.legacy_karsha_batch', actorId, migrationId, { processed, skipped, lastId: String(batch[batch.length - 1]._id) });
+    });
+    const latest = await migrations.findOne({ _id: migrationId });
+    const remaining = await this.legacyLedger.countDocuments({ _id: { $gt: latest.lastId } });
+    if (remaining === 0) {
+      await migrations.updateOne({ _id: migrationId }, { $set: { status: 'completed', completedAt: new Date(), updatedAt: new Date() } });
+    }
+    return { migrationId, done: remaining === 0, batchProcessed: processed, batchSkipped: skipped,
+      processed: Number(latest.processed || 0), skipped: Number(latest.skipped || 0), remaining };
+  }
+
 }

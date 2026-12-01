@@ -72,7 +72,7 @@ export class WebDeliveryController {
   @Get()
   @Header('Cache-Control', 'no-store')
   options() {
-    return { methods: [selfPickupDeliveryOption()] };
+    return { methods: [...deliveryOptions(), selfPickupDeliveryOption()] };
   }
 
   @Post()

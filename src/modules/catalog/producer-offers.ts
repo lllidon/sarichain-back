@@ -48,7 +48,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
   const locationIds = rows.flatMap(row => row.offer.locationId ? [row.offer.locationId] : []);
   const locationRows = locationIds.length ? await db.collection('web_workspace_entries').find({
     _id: { $in: locationIds }, section: 'orchards',
-  }, { projection: { title: 1, 'location.latitude': 1, 'location.longitude': 1 } }).toArray() : [];
+  }, { projection: { title: 1, details: 1, 'location.latitude': 1, 'location.longitude': 1 } }).toArray() : [];
   const locations = new Map(locationRows.map(location => [String(location._id), location]));
 
   const members = await db.collection<Producer>('members').find({
@@ -72,7 +72,8 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       ...(row.offer.locationId && locations.has(String(row.offer.locationId)) && {
         pickupLocation: (() => {
           const location = locations.get(String(row.offer.locationId))!;
-          return { id: String(location._id), title: location.title, latitude: location.location?.latitude, longitude: location.location?.longitude,
+          return { id: String(location._id), title: location.title, details: location.details,
+            latitude: location.location?.latitude, longitude: location.location?.longitude,
             city: producer.city, province: producer.province };
         })(),
       }),
@@ -94,5 +95,5 @@ interface PublicOffer {
   reservedStock: number;
   unit: string;
   harvestDate?: string;
-  pickupLocation?: { id: string; title?: string; latitude?: number; longitude?: number; city?: string; province?: string };
+  pickupLocation?: { id: string; title?: string; details?: string; latitude?: number; longitude?: number; city?: string; province?: string };
 }

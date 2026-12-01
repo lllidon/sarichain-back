@@ -13,7 +13,7 @@ export interface OrderItemInput {
   unitsPerPack: number;
   price: { min: number; max: number };
   producerPrice: number;
-  pickupLocation?: { id: string; title?: string; latitude?: number; longitude?: number; city?: string; province?: string };
+  pickupLocation?: { id: string; title?: string; details?: string; latitude?: number; longitude?: number; city?: string; province?: string };
   offerId: string;
   sellerId?: string;
   sellerName?: string;

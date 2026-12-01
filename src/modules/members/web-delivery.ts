@@ -43,7 +43,7 @@ export type BasketDeliveryQuote = {
   breakdown: { transportKar: number; coldChainKar: number; handlingKar: number };
   routeLabel: string;
   defaultsApplied: Array<{ productId: string; productName: string; unitWeightKg: number; unitVolumeLiters: number; defaultWeight: boolean; defaultVolume: boolean; densityKgM3: number }>;
-  pickupLocations?: Array<{ label: string; latitude: number; longitude: number }>;
+  pickupLocations?: Array<{ label: string; details?: string; latitude: number; longitude: number }>;
 };
 
 function dayAt(start: Date, offset: number) {
@@ -63,7 +63,7 @@ function roundKar(value: number) {
   return Math.round(value * 10000) / 10000;
 }
 
-export function selfPickupDeliveryOption(now = new Date(), pickupLocations: Array<{ label: string; latitude: number; longitude: number }> = []): BasketDeliveryQuote {
+export function selfPickupDeliveryOption(now = new Date(), pickupLocations: Array<{ label: string; details?: string; latitude: number; longitude: number }> = []): BasketDeliveryQuote {
   const today = dateFormatter.format(now);
   const start = new Date(today + 'T12:00:00Z');
   const windows = Array.from({ length: 7 }, (_, index) => {
@@ -110,7 +110,7 @@ export async function quoteBasketDelivery(
   const parentMap = new Map(parents.map(product => [String(product._id), product]));
 
   if (!destination) {
-    const pickupLocations = new Map<string, { label: string; latitude: number; longitude: number }>();
+    const pickupLocations = new Map<string, { label: string; details?: string; latitude: number; longitude: number }>();
     const offerQuantities = new Map<string, number>();
     for (const line of lines) {
       const product = productMap.get(line.productId.toLowerCase());
@@ -136,12 +136,13 @@ export async function quoteBasketDelivery(
       const location = offer.pickupLocation;
       const key = String(location.id ?? [location.latitude, location.longitude].join(':'));
       pickupLocations.set(key, { label: [location.title ?? offer.name ?? 'محل تولیدکننده', location.city ?? offer.city, location.province].filter(Boolean).join(' · '),
+        ...(location.details && { details: String(location.details) }),
         latitude: Number(location.latitude), longitude: Number(location.longitude) });
     }
     return [selfPickupDeliveryOption(now, [...pickupLocations.values()])];
   }
 
-  type PickupGroup = { point: DeliveryPoint; label: string; weightKg: number; volumeM3: number; refrigerated: boolean; fragile: boolean; temperatureBand: string };
+  type PickupGroup = { point: DeliveryPoint; label: string; details?: string; weightKg: number; volumeM3: number; refrigerated: boolean; fragile: boolean; temperatureBand: string };
   const groups = new Map<string, PickupGroup>();
   let refrigerated = false;
   let fragile = false;
@@ -212,7 +213,8 @@ export async function quoteBasketDelivery(
     const key = location.id + ':' + temperatureBand;
     const current = groups.get(key) ?? {
       point: { latitude: location.latitude!, longitude: location.longitude! },
-      label: [location.title || offer.name, location.city ?? offer.city, location.province].filter(Boolean).join(' · '), weightKg: 0, volumeM3: 0, refrigerated: false, fragile: false, temperatureBand,
+      label: [location.title || offer.name, location.city ?? offer.city, location.province].filter(Boolean).join(' · '),
+      ...(location.details && { details: String(location.details) }), weightKg: 0, volumeM3: 0, refrigerated: false, fragile: false, temperatureBand,
     };
     current.weightKg += weightKg;
     current.volumeM3 += volumeM3;
@@ -314,7 +316,7 @@ export async function quoteBasketDelivery(
     };
   }));
   return [...results, selfPickupDeliveryOption(now, [...groups.values()].map(group => ({
-    label: group.label, latitude: group.point.latitude, longitude: group.point.longitude,
+    label: group.label, ...(group.details && { details: group.details }), latitude: group.point.latitude, longitude: group.point.longitude,
   })))];
 }
 

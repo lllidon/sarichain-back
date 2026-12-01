@@ -108,11 +108,11 @@ export class AccountUpgradesController {
         const raw = typeof body.requestedCategoryIds === 'string' ? JSON.parse(body.requestedCategoryIds) : [];
         if (Array.isArray(raw)) requestedCategoryIds = [...new Set(raw.filter((id): id is string => typeof id === 'string'))];
       } catch { requestedCategoryIds = []; }
-      if (!requestedCategoryIds.length || requestedCategoryIds.length > 20 || requestedCategoryIds.some(id => !isObjectIdOrHexString(id))) {
+      if (!requestedCategoryIds.length || requestedCategoryIds.length > 100 || requestedCategoryIds.some(id => !isObjectIdOrHexString(id))) {
         throw new BadRequestException('حداقل یک دسته‌بندی محصول معتبر انتخاب کنید.');
       }
       const categoryRows = await this.connection.db!.collection('categories').find(
-        { _id: { $in: requestedCategoryIds.map(id => new Types.ObjectId(id)) } }, { projection: { name: 1 } },
+        { _id: { $in: requestedCategoryIds.map(id => new Types.ObjectId(id)) }, level: { $in: [2, 3] }, isActive: { $ne: false } }, { projection: { name: 1 } },
       ).toArray();
       if (categoryRows.length !== requestedCategoryIds.length) throw new BadRequestException('یکی از دسته‌بندی‌های انتخاب‌شده معتبر نیست.');
       requestedCategoryLabels = categoryRows.map(row => String(row.name || ''));
@@ -157,12 +157,12 @@ export class AccountUpgradesController {
     const requestedCategoryIds = Array.isArray(raw)
       ? [...new Set(raw.filter((id): id is string => typeof id === 'string'))]
       : [];
-    if (!requestedCategoryIds.length || requestedCategoryIds.length > 20 ||
+    if (!requestedCategoryIds.length || requestedCategoryIds.length > 100 ||
       requestedCategoryIds.some(id => !isObjectIdOrHexString(id))) {
       throw new BadRequestException('حداقل یک دسته‌بندی معتبر انتخاب کنید.');
     }
     const categoryRows = await this.connection.db!.collection('categories').find(
-      { _id: { $in: requestedCategoryIds.map(id => new Types.ObjectId(id)) } },
+      { _id: { $in: requestedCategoryIds.map(id => new Types.ObjectId(id)) }, level: { $in: [2, 3] }, isActive: { $ne: false } },
       { projection: { name: 1 } },
     ).toArray();
     if (categoryRows.length !== requestedCategoryIds.length) {

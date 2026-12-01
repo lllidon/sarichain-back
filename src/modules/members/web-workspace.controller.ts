@@ -58,7 +58,7 @@ class ProductOfferLocationDto {
 
 class ProductOfferDto {
   @IsMongoId() productId!: string;
-  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0.0001) @Max(1_000_000) price!: number;
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(1_000_000) price!: number;
   @IsNumber({ maxDecimalPlaces: 3 }) @Min(0) @Max(1_000_000_000) stock!: number;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) harvestDate?: string;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
@@ -226,7 +226,7 @@ export class WebWorkspaceController {
         continue;
       }
       seen.add(String(id));
-      if (typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0.0001 || row.price > 1_000_000 ||
+      if (typeof row.price !== 'number' || !Number.isFinite(row.price) || row.price < 0 || row.price > 1_000_000 ||
           typeof row.stock !== 'number' || !Number.isFinite(row.stock) || row.stock < 0 || row.stock > 1_000_000_000) {
         results.push({ id: String(id), success: false, message: 'قیمت یا موجودی معتبر نیست.' });
         continue;

@@ -8,10 +8,11 @@ import { Connection, Model } from 'mongoose';
 import { PriceRange, Product } from '../products/schemas/product.schema';
 import { CatalogQueryDto } from '../catalog/catalog-query.dto';
 import { CartService } from '../cart/cart.service';
-import { producerOffers } from '../catalog/producer-offers';
+import { customerFacingPrice, producerOffers } from '../catalog/producer-offers';
 import { deliveryMethods, deliveryOptions, deliverySlots, quoteBasketDelivery, resolveDelivery } from './web-delivery';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { OrderPersistenceService } from './order-persistence.service';
+import { KarshaLedgerService } from './karsha-ledger.service';
 
 type StringIdDocument = { _id: string; [key: string]: any };
 
@@ -90,6 +91,7 @@ export class WebOrdersController {
     private readonly cart: CartService,
     @InjectModel(Product.name) private readonly products: Model<Product>,
     private readonly orderPersistence: OrderPersistenceService,
+    private readonly karsha: KarshaLedgerService,
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
@@ -181,7 +183,7 @@ export class WebOrdersController {
         const offer = offerId ? availableOffers.find(item => item.id === offerId) : availableOffers.find(item => item.stock >= 1);
         if (!offer) throw new BadRequestException('عرضهٔ فروشنده در دسترس نیست.');
         const quoted = checkout?.find(line => line.productId === productId && line.offerId === offerId && line.unitId === (unitId ?? 'unit'));
-        if (checkout && (!quoted || quoted.price !== Math.round(offer.price * 1_000_000) * unitsPerPack / 1_000_000)) {
+        if (checkout && (!quoted || quoted.price !== Math.round(customerFacingPrice(offer.price) * 1_000_000) * unitsPerPack / 1_000_000)) {
           throw new ConflictException('قیمت عرضه تغییر کرده است. سبد خرید را دوباره بررسی کنید.');
         }
         const key = [productId, unitId ?? 'unit', offer.id].join(':');
@@ -208,7 +210,9 @@ export class WebOrdersController {
         return {
           productId, quantity, baseQuantity, name: product.name, unitId: unitId ?? 'unit',
           unitName: unit?.name ?? offer.unit, unitsPerPack,
-          price: { min: offer.price, max: offer.price }, offerId: offer.id, sellerId: offer.sellerId, sellerName: offer.name,
+          price: { min: customerFacingPrice(offer.price), max: customerFacingPrice(offer.price) },
+          producerPrice: offer.price, pickupLocation: offer.pickupLocation,
+          offerId: offer.id, sellerId: offer.sellerId, sellerName: offer.name,
         };
       });
       await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.products.validated', status: 'succeeded', actorId: member._id, correlationId: input.requestId, details: { itemCount: items.length } });
@@ -229,19 +233,41 @@ export class WebOrdersController {
       const sum = (bound: keyof PriceRange) => items.reduce((total, item) =>
         total + Math.round(item.price[bound] * 1_000_000) * item.baseQuantity, 0);
       const min = sum('min'), max = sum('max');
-      if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 0 || max < min) {
+      const producerMinor = items.reduce((total, item) =>
+        total + Math.round(item.producerPrice * 1_000_000) * item.baseQuantity, 0);
+      if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || !Number.isSafeInteger(producerMinor) || min < 0 || max < min || producerMinor < 0) {
         throw new BadRequestException('بازه قیمت سفارش معتبر نیست.');
       }
       const shipping = Math.round((delivery?.fee ?? 0) * 1_000_000);
       if (!Number.isSafeInteger(max + shipping)) throw new BadRequestException('مبلغ سفارش بیش از حد مجاز است.');
       const subtotal = { min: min / 1_000_000, max: max / 1_000_000 };
+      const producerSubtotal = { min: producerMinor / 1_000_000, max: producerMinor / 1_000_000 };
       const price = { min: (min + shipping) / 1_000_000, max: (max + shipping) / 1_000_000 };
       const total = price.max;
-      const saved = await this.orderPersistence.create({
-        id, memberId: member._id, customerPhone: member.phone, signature, items, subtotal, price, total, currency: 'KAR',
-        ...(delivery && { delivery: delivery as unknown as Record<string, unknown> }),
-        source: { channel: 'web', requestId: input.requestId, ...(fromCart && { cartRevision: input.cartRevision }) },
+      const escrowAccountCode = 'marketplace_order_escrow:' + id;
+      await this.karsha.debit(member.id, total, {
+        type: 'purchase', reason: 'پرداخت و نگهداری اعتبار سفارش ' + id,
+        idempotencyKey: 'order-payment:' + id, counterAccountCode: escrowAccountCode,
       });
+      let saved: any;
+      try {
+        saved = await this.orderPersistence.create({
+          id, memberId: member._id, customerPhone: member.phone, signature, items, subtotal, producerSubtotal, price, total, currency: 'KAR',
+          ...(delivery && { delivery: delivery as unknown as Record<string, unknown> }),
+          payment: { method: 'karsha', status: 'paid', escrowAccountCode, paidAt: new Date() },
+          source: { channel: 'web', requestId: input.requestId, ...(fromCart && { cartRevision: input.cartRevision }) },
+        });
+      } catch (persistenceError) {
+        await this.karsha.credit(member.id, total, {
+          kind: 'purchase_refund', reason: 'بازگشت خودکار اعتبار سفارش ثبت‌نشده ' + id,
+          idempotencyKey: 'order-refund:creation-failed:' + id, counterAccountCode: escrowAccountCode,
+        }).catch(() => undefined);
+        await this.connection.db!.collection<any>('orders').updateOne({ _id: id, status: { $in: ['creating', 'pending'] } },
+          { $set: { status: 'cancelled', updatedAt: new Date() } }).catch(() => undefined);
+        await this.connection.db!.collection<any>('orderMeta').updateOne({ _id: id },
+          { $set: { 'payment.status': 'refunded', 'payment.settlementStatus': 'refunded', updatedAt: new Date() } }).catch(() => undefined);
+        throw persistenceError;
+      }
       await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.order.persisted', status: 'succeeded', actorId: member._id, correlationId: input.requestId, details: { status: saved.status } });
       if (visitorId && sessionId &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId) &&

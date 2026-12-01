@@ -362,6 +362,9 @@ export class LogisticsEngineService implements OnModuleInit {
       ],
     });
     if (!order) throw new ConflictException('این سفارش دیگر برای پذیرش در دسترس نیست.');
+    if (order.delivery?.method === 'pickup_at_farm') {
+      throw new ConflictException('این سفارش برای دریافت حضوری از محل تولیدکننده است و به راننده واگذار نمی‌شود.');
+    }
     const alreadyAssigned = order.status === 'driver_assigned' && String(order.delivery?.driverId) === String(driverId);
     if (!policy.enabled && !alreadyAssigned) throw new ConflictException('موتور لجستیک موقتاً غیرفعال است.');
     if (!alreadyAssigned) {
@@ -421,7 +424,8 @@ export class LogisticsEngineService implements OnModuleInit {
     if (!policy.enabled) return { singleOrders: [], consolidatedShipments: [] };
     const now = new Date();
     const [orders, metadata, shipments, assignedShipments] = await Promise.all([
-      this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } })
+      this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false },
+        'delivery.method': { $ne: 'pickup_at_farm' } })
         .sort({ createdAt: 1 }).limit(100).toArray(),
       this.db.collection<any>('orderMeta').find({ 'payment.status': 'paid', 'payment.settlementStatus': 'held',
         'payment.escrowAccountCode': { $type: 'string' } }, { projection: { _id: 1 } }).toArray(),
@@ -660,7 +664,8 @@ export class LogisticsEngineService implements OnModuleInit {
       await this.shipments.updateMany({ status: 'offered', expiresAt: { $lte: now } },
         { $set: { status: 'expired', expiredAt: now, updatedAt: now } });
       const [orders, activeShipments, locks] = await Promise.all([
-        this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } })
+        this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false },
+          'delivery.method': { $ne: 'pickup_at_farm' } })
           .sort({ logisticsBatchScanAt: 1, createdAt: 1 }).limit(200).toArray(),
         this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }, { projection: { orderIds: 1 } }).toArray(),
         this.db.collection<any>('logistics_order_locks').find({}, { projection: { _id: 1 } }).toArray(),

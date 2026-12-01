@@ -368,7 +368,7 @@ export class LogisticsEngineService implements OnModuleInit {
     if (!rule) throw new ConflictException('نوع وسیله نقلیه شما در سیاست لجستیک تعریف نشده است.');
     const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
     const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-    const fallbackMinutes = interprovincial && policy.interprovincial.enabled
+    const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
       ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
     if (!alreadyAssigned && ageMinutes < fallbackMinutes) {
       throw new ConflictException('این سفارش در حال بررسی برای تجمیع است و هنوز نوبت پیشنهاد تکی آن نرسیده است.');
@@ -396,7 +396,7 @@ export class LogisticsEngineService implements OnModuleInit {
       if (!cargo) continue;
       const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
       const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-      const fallbackMinutes = interprovincial && policy.interprovincial.enabled
+      const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
       ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
       if (ageMinutes < fallbackMinutes) continue;
       if (batchedOrderIds.has(String(order._id))) continue;
@@ -428,7 +428,7 @@ export class LogisticsEngineService implements OnModuleInit {
       if (!vehicle) continue;
       const rule = policy.vehicleRules[vehicle.vehicleType];
       const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-      const fallbackMinutes = interprovincial && policy.interprovincial.enabled
+      const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
       ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
       if ((Date.now() - cargo.createdAt.getTime()) / 60000 < fallbackMinutes) continue;
       if (batchedOrderIds.has(String(order._id))) continue;

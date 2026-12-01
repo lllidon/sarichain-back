@@ -285,7 +285,9 @@ export class LogisticsEngineService implements OnModuleInit {
     const density = 250;
     const billableWeightKg = Math.max(weightKg, volumeM3 * density);
     const destinationProvince = normalizeCargoText(String(destination.province ?? ''));
-    const originProvince = normalizeCargoText(String([...pickups.values()][0]?.province ?? ''));
+    const originProvince = [...new Set([...pickups.values()]
+      .map(point => normalizeCargoText(String(point.province ?? '')))
+      .filter(Boolean))].sort().join('|');
     const destinationText = normalizeCargoText([destination.city, destination.province].filter(Boolean).join(' '));
     const pickupText = normalizeCargoText([...pickups.values()].map(point => point.label ?? '').join(' '));
     const deliveryFeeKar = Number(order.delivery?.fee ?? 0);

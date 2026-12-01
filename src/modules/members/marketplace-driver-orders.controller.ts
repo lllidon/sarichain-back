@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Headers, Header, NotFoundException, Param, Patch } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Headers, Header, Logger, NotFoundException, Param, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InjectConnection } from '@nestjs/mongoose';
 import { IsIn, IsString, Matches } from 'class-validator';
@@ -21,6 +21,7 @@ class DriverDeliveryCodeDto {
 @ApiBearerAuth()
 @Controller('web/workspace/driver/orders')
 export class MarketplaceDriverOrdersController {
+  private readonly logger = new Logger(MarketplaceDriverOrdersController.name);
   constructor(
     private readonly accounts: MarketplaceAccounts,
     private readonly settlement: OrderSettlementService,
@@ -139,6 +140,7 @@ export class MarketplaceDriverOrdersController {
     @Param('orderId') orderId: string,
     @Body() input: DriverScheduleDto,
   ) {
+    this.logger.log(`Driver order acceptance request received: ${orderId}`);
     const driver = await this.requireDriver(authorization);
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
     const parsedLoadingDate = new Date(input.loadingDate + 'T00:00:00Z');
@@ -177,6 +179,7 @@ export class MarketplaceDriverOrdersController {
         actorType: 'driver', occurredAt: now, payload: { loadingDate: input.loadingDate, loadingSlot: input.loadingSlot }, schemaVersion: 1 } },
       { upsert: true },
     );
+    this.logger.log(`Driver order accepted: ${orderId}; idempotent=${idempotent}`);
     return { orderId, status: 'driver_assigned', loadingDate: input.loadingDate, loadingSlot: input.loadingSlot, idempotent };
   }
 

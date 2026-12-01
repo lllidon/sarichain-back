@@ -90,6 +90,7 @@ Province metadata must be present on every producer pickup location and the cust
 - Partial acceptance is rolled back; stale accepting shipments are recovered by the worker.
 - Settlement uses per-order idempotency keys and keeps product marketplace margin separate from logistics margin.
 - Worker leases and order locks work on MongoDB standalone.
+- The batching worker rotates its scan marker across ready orders so a large set of old or ineligible orders does not permanently starve newer candidates.
 - Driver eligibility is checked both when listing and when accepting single orders.
 
 ## Known v1 limits / next upgrades

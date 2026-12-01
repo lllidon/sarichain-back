@@ -56,13 +56,19 @@ export class OrderSettlementService {
     const customerSubtotalMinor = order.subtotal?.max ?? order.subtotal?.min;
     const totalMinor = order.total;
     const shippingFee = Number(order.delivery?.fee ?? 0);
-    const shippingMinor = toMinor(shippingFee);
+    const customerShippingMinor = toMinor(shippingFee);
+    const driverShippingKar = order.logistics?.mode === 'consolidated'
+      ? Number(order.logistics.driverCostShareKar ?? shippingFee) : shippingFee;
+    const driverShippingMinor = toMinor(driverShippingKar);
+    const logisticsMarginMinor = customerShippingMinor - driverShippingMinor;
     if (!Number.isSafeInteger(producerTotalMinor) || !Number.isSafeInteger(customerSubtotalMinor) || !Number.isSafeInteger(totalMinor) ||
-        producerTotalMinor > customerSubtotalMinor || producerTotalMinor + shippingMinor > totalMinor) {
+        producerTotalMinor > customerSubtotalMinor || driverShippingMinor > customerShippingMinor ||
+        producerTotalMinor + customerShippingMinor > totalMinor) {
       throw new ConflictException('مجموع سهم تولیدکننده، حمل و مبلغ پرداخت‌شده با هم سازگار نیست.');
     }
     const platformMarginMinor = customerSubtotalMinor - producerTotalMinor;
-    if (producerTotalMinor + platformMarginMinor + shippingMinor !== totalMinor) {
+    if (producerTotalMinor + platformMarginMinor + customerShippingMinor !== totalMinor ||
+        driverShippingMinor + logisticsMarginMinor !== customerShippingMinor) {
       throw new ConflictException('تخصیص کارسای سفارش با مبلغ امانی تطبیق ندارد.');
     }
 
@@ -79,13 +85,13 @@ export class OrderSettlementService {
       allocations.push({ accountType: 'seller', accountId: sellerId, amount: amountMinor });
     }
 
-    if (shippingMinor > 0) {
-      await this.karsha.credit(String(driverId), fromMinor(shippingMinor), {
+    if (driverShippingMinor > 0) {
+      await this.karsha.credit(String(driverId), fromMinor(driverShippingMinor), {
         kind: 'delivery_income', reason: 'هزینه حمل سفارش ' + order.orderNumber,
         idempotencyKey: 'order-settlement:driver:' + orderId,
         counterAccountCode: escrowAccountCode, actor: String(driverId),
       });
-      allocations.push({ accountType: 'driver', accountId: String(driverId), amount: shippingMinor });
+      allocations.push({ accountType: 'driver', accountId: String(driverId), amount: driverShippingMinor });
     }
 
     if (platformMarginMinor > 0) {
@@ -97,13 +103,23 @@ export class OrderSettlementService {
       allocations.push({ accountType: 'platform', accountId: 'marketplace_platform_revenue', amount: platformMarginMinor });
     }
 
+    if (logisticsMarginMinor > 0) {
+      await this.karsha.transferEscrowToAccount(fromMinor(logisticsMarginMinor), {
+        fromAccountCode: escrowAccountCode, toAccountCode: 'marketplace_logistics_revenue',
+        reason: 'صرفه‌جویی حمل تجمیعی سفارش ' + order.orderNumber,
+        idempotencyKey: 'order-settlement:logistics:' + orderId, actor: String(driverId),
+      });
+      allocations.push({ accountType: 'logistics_platform', accountId: 'marketplace_logistics_revenue', amount: logisticsMarginMinor });
+    }
+
     const now = new Date();
     const settlement = {
       _id: orderId, orderId, orderNumber: order.orderNumber, status: 'settled',
       customerId: String(order.memberId), driverId: String(driverId),
       currency: 'KAR', escrowAccountCode, producerTotal: producerTotalMinor,
       customerSubtotal: customerSubtotalMinor, platformMargin: platformMarginMinor,
-      deliveryFee: shippingMinor, total: totalMinor, allocations,
+      deliveryFee: customerShippingMinor, driverDeliveryPayout: driverShippingMinor,
+      logisticsPlatformMargin: logisticsMarginMinor, total: totalMinor, allocations,
       settledAt: now, createdAt: existing?.createdAt ?? now, schemaVersion: 1,
     };
     const { _id: settlementId, ...settlementFields } = settlement;

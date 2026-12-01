@@ -7,6 +7,7 @@ import { Connection, Types } from 'mongoose';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { deliverySlots } from './web-delivery';
 import { OrderSettlementService } from './order-settlement.service';
+import { LogisticsEngineService } from '../logistics/logistics-engine.service';
 
 class DriverScheduleDto {
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) loadingDate!: string;
@@ -25,6 +26,7 @@ export class MarketplaceDriverOrdersController {
   constructor(
     private readonly accounts: MarketplaceAccounts,
     private readonly settlement: OrderSettlementService,
+    private readonly logistics: LogisticsEngineService,
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
@@ -64,12 +66,15 @@ export class MarketplaceDriverOrdersController {
     }, { projection: { _id: 1 } }).toArray();
     const eligibleIds = new Set(paidMeta.map(row => String(row._id)));
     const eligibleRows = rows.filter(order => eligibleIds.has(String(order._id)));
-    if (!eligibleRows.length) return { items: [], total: 0, page: 1, limit: 50 };
+    const assignedRows = eligibleRows.filter(order => order.status !== 'ready_for_pickup');
+    const readyRows = eligibleRows.filter(order => order.status === 'ready_for_pickup');
+    const visibleRows = [...assignedRows, ...await this.logistics.filterSingleOrderOffers(driver._id, readyRows)];
+    if (!visibleRows.length) return { items: [], total: 0, page: 1, limit: 50 };
 
-    const orderIds = eligibleRows.map(order => String(order._id));
+    const orderIds = visibleRows.map(order => String(order._id));
     const lines = await this.db.collection<any>('orderItems').find({ orderId: { $in: orderIds } })
       .sort({ orderId: 1, lineNumber: 1 }).toArray();
-    const customerIds = [...new Set(rows.map(order => String(order.memberId)).filter(Types.ObjectId.isValid))]
+    const customerIds = [...new Set(visibleRows.map(order => String(order.memberId)).filter(Types.ObjectId.isValid))]
       .map(id => new Types.ObjectId(id));
     const customers = customerIds.length ? await this.db.collection<any>('members').find(
       { _id: { $in: customerIds } }, { projection: { fullName: 1, organization: 1, phone: 1 } },
@@ -82,7 +87,7 @@ export class MarketplaceDriverOrdersController {
       linesByOrder.set(String(line.orderId), bucket);
     }
 
-    const items = eligibleRows.map(order => {
+    const items = visibleRows.map(order => {
       const orderLines = linesByOrder.get(String(order._id)) ?? [];
       const pickupById = new Map<string, any>();
       for (const line of orderLines) {
@@ -148,6 +153,7 @@ export class MarketplaceDriverOrdersController {
       throw new BadRequestException('تاریخ بارگیری معتبر نیست.');
     }
     if (input.loadingDate < this.tehranDate()) throw new BadRequestException('تاریخ بارگیری نمی‌تواند در گذشته باشد.');
+    const match = await this.logistics.assertSingleOrderEligible(driver._id, orderId);
     const payment = await this.db.collection<any>('orderMeta').findOne({ _id: orderId,
       'payment.status': 'paid', 'payment.settlementStatus': 'held', 'payment.escrowAccountCode': { $type: 'string' } });
     if (!payment) throw new ConflictException('اعتبار امانی سفارش برای واگذاری حمل آماده نیست.');
@@ -158,7 +164,11 @@ export class MarketplaceDriverOrdersController {
         status: 'driver_assigned', 'delivery.driverId': driver._id,
         'delivery.driverName': driver.organization || driver.fullName,
         'delivery.loadingDate': input.loadingDate, 'delivery.loadingSlot': input.loadingSlot,
-        'delivery.driverAcceptedAt': now, updatedAt: now,
+        'delivery.driverAcceptedAt': now,
+        'logistics.mode': 'single', 'logistics.vehicleType': match.vehicleType,
+        'logistics.chargeableWeightKg': match.cargo.billableWeightKg,
+        'logistics.policyVersion': (await this.logistics.getPolicy()).version,
+        updatedAt: now,
       } },
     );
     let idempotent = false;

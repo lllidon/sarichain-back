@@ -10,6 +10,7 @@ import { InspectionsModule } from './modules/inspections/inspections.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { HomeSlidesModule } from './modules/home-slides/home-slides.module';
 import { VisitorTrackingModule } from './modules/visitor-tracking/visitor-tracking.module';
+import { LogisticsModule } from './modules/logistics/logistics.module';
 import { validateEnvironment } from './config/environment';
 
 @Module({
@@ -34,6 +35,7 @@ import { validateEnvironment } from './config/environment';
     InspectionsModule,
     DirectoryModule,
     VisitorTrackingModule,
+    LogisticsModule,
   ],
 })
 export class AppModule {}

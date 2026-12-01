@@ -71,7 +71,7 @@ export class SellerFulfillmentService {
         total: (linesByOrder.get(id) ?? []).reduce((sum, line) => sum + Number(line.subtotal || 0), 0),
         delivery: { method: delivery.method, dispatchDate: delivery.dispatchDate, slot: delivery.slot,
           addressTitle: address.title, city: address.city, province: address.province, shippingStatus: shipping.status },
-        allowedToPrepare: order.status === 'confirmed' || ['paid', 'confirmed'].includes(metaByOrder.get(id)?.payment?.status),
+        allowedToPrepare: metaByOrder.get(id)?.payment?.status === 'paid' && metaByOrder.get(id)?.payment?.settlementStatus === 'held' && Boolean(metaByOrder.get(id)?.payment?.escrowAccountCode),
       };
     });
     const filtered = filter === 'all' ? rows : filter === 'completed' ? rows.filter(row => row.status === 'handed_over')
@@ -98,8 +98,8 @@ export class SellerFulfillmentService {
           throw new ConflictException('این سفارش دیگر قابل پردازش نیست.');
         }
         const meta = await this.db.collection<any>('orderMeta').findOne({ _id: orderId }, { session });
-        if (target === 'preparing' && !(order.status === 'confirmed' || ['paid', 'confirmed'].includes(meta?.payment?.status))) {
-          throw new ConflictException('شروع آماده‌سازی پس از تأیید سفارش یا پرداخت امکان‌پذیر است.');
+        if (meta?.payment?.status !== 'paid' || meta.payment.settlementStatus !== 'held' || !meta.payment.escrowAccountCode) {
+          throw new ConflictException('پرداخت کارسای سفارش در حساب واسط تأیید نشده است؛ پردازش سفارش ممکن نیست.');
         }
         const id = orderId + ':' + sellerId;
         const current = await collection.findOne({ _id: id }, { session });

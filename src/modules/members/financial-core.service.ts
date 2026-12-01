@@ -238,7 +238,8 @@ export class FinancialCoreService implements OnModuleInit {
     const rate = await this.currentRate();
     const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
     if (rateMinor <= 0n) throw new ConflictException('نرخ کارسا معتبر نیست.');
-    const atoms = (BigInt(amountToman) * KARSA_SCALE * 100n) / rateMinor;
+    const conversionNumerator = BigInt(amountToman) * KARSA_SCALE * 100n;
+    const atoms = conversionNumerator / rateMinor;
     if (atoms <= 0n) throw new BadRequestException('مبلغ شارژ برای نرخ فعلی کافی نیست.');
     const id = new Types.ObjectId();
     const memberObjectId = new Types.ObjectId(memberId);
@@ -259,6 +260,7 @@ export class FinancialCoreService implements OnModuleInit {
       const request = {
         _id: id, memberId: memberObjectId, method, status: 'pending', amountToman,
         amountKarsa: this.karsaNumber(atoms), amountKarsaAtoms: atoms.toString(),
+        conversionRemainder: (conversionNumerator % rateMinor).toString(), roundingMode: 'FLOOR_TO_1E-8_KARSA',
         rateTomanPerKarsha: Number(rate.rateTomanPerKarsha), rateVersionId: rate._id,
         idempotencyKey: scopedIdempotencyKey, bankTransfer: method === 'bank_transfer' ? {
           trackingCode: String(input.trackingCode || '').trim().slice(0, 100),
@@ -358,8 +360,9 @@ export class FinancialCoreService implements OnModuleInit {
     if (!scopedIdempotencyKey || scopedIdempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
     const rate = await this.currentRate();
     const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
-    const amountToman = Number((atoms * rateMinor) / (KARSA_SCALE * 100n));
+    const amountToman = Number((atoms * rateMinor + (KARSA_SCALE * 100n) / 2n) / (KARSA_SCALE * 100n));
     if (!Number.isSafeInteger(amountToman) || amountToman <= 0) throw new BadRequestException('معادل تومانی معتبر نیست.');
+    if (typeof input.accountHolder !== 'string' || !input.accountHolder.trim() || input.accountHolder.trim().length > 120) throw new BadRequestException('نام صاحب حساب معتبر نیست.');
     if (typeof input.iban !== 'string' || !/^IR[0-9]{24}$/i.test(input.iban.replace(/\s/g, ''))) {
       throw new BadRequestException('شماره شبای معتبر حساب مقصد الزامی است.');
     }
@@ -396,7 +399,7 @@ export class FinancialCoreService implements OnModuleInit {
       await this.wallets.updateOne({ memberId: memberObjectId }, { $inc: { reservedKarsa: amount }, $set: { updatedAt: new Date() } }, { session });
       await this.withdrawals.insertOne({
         _id: id, memberId: memberObjectId, status: 'pending', amountKarsa: amount,
-        amountKarsaAtoms: atoms.toString(), amountToman, rateTomanPerKarsha: Number(rate.rateTomanPerKarsha),
+        amountKarsaAtoms: atoms.toString(), amountToman, roundingMode: 'HALF_UP_TO_TOMAN', rateTomanPerKarsha: Number(rate.rateTomanPerKarsha),
         rateVersionId: rate._id,
         ...this.encryptBankDetails({ iban: input.iban.replace(/\s/g, '').toUpperCase(), accountHolder: String(input.accountHolder || '').trim().slice(0, 120) }),
         allocations, idempotencyKey: scopedIdempotencyKey, createdAt: new Date(), updatedAt: new Date(),

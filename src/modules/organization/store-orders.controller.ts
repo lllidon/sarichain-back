@@ -71,8 +71,13 @@ export class StoreOrdersController {
   async getBoardConfig() {
     const stored = await this.db.collection<any>('storeOrderBoardSettings').findOne({ _id: 'default' });
     const config = stored?.config ?? DEFAULT_BOARD_CONFIG;
+    const configuredColumns = config.columns ?? DEFAULT_BOARD_CONFIG.columns;
+    const coveredStatuses = new Set(configuredColumns.flatMap((column: any) => column.statuses ?? []));
+    const configuredIds = new Set(configuredColumns.map((column: any) => column.id));
+    const missingColumns = DEFAULT_BOARD_CONFIG.columns
+      .filter(column => !configuredIds.has(column.id) && column.statuses.some(status => !coveredStatuses.has(status)));
     return {
-      columns: (config.columns ?? DEFAULT_BOARD_CONFIG.columns).map((column: any) => ({
+      columns: [...configuredColumns, ...missingColumns].map((column: any) => ({
         ...column,
         actions: (column.actions ?? []).filter((action: any) => action.type === 'print' ||
           (action.type === 'status' && action.targetStatus === 'cancelled')),

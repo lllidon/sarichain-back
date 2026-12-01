@@ -224,6 +224,18 @@ export class StoreOrdersController {
     if (input.status === 'completed' && order.status !== 'completed') {
       throw new ConflictException('تکمیل سفارش فقط پس از تأیید کد دریافت توسط راننده امکان‌پذیر است.');
     }
+    if (input.status === 'cancelled' && order.status === 'cancelled') {
+      const refundMeta = await this.db.collection<any>('orderMeta').findOne({ _id: id });
+      if (refundMeta?.payment?.settlementStatus === 'refund_pending' && refundMeta.payment.escrowAccountCode) {
+        await this.karsha.credit(String(order.memberId), fromMinor(order.total), {
+          kind: 'purchase_refund', reason: 'تلاش مجدد برای بازگشت اعتبار سفارش ' + order.orderNumber,
+          idempotencyKey: 'order-refund:creation-failed:' + id,
+          counterAccountCode: String(refundMeta.payment.escrowAccountCode), actor: request.userId,
+        });
+        await this.db.collection<any>('orderMeta').updateOne({ _id: id },
+          { $set: { 'payment.status': 'refunded', 'payment.settlementStatus': 'refunded', 'payment.refundedAt': new Date(), updatedAt: new Date() } });
+      }
+    }
     if (['ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped'].includes(input.status || '') && order.status !== input.status) {
       throw new ConflictException('مراحل بارگیری و حمل باید توسط راننده واگذارشده ثبت شوند.');
     }

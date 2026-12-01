@@ -359,7 +359,8 @@ export class LogisticsEngineService implements OnModuleInit {
     if (!rule) throw new ConflictException('نوع وسیله نقلیه شما در سیاست لجستیک تعریف نشده است.');
     const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
     const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-    const fallbackMinutes = interprovincial ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+    const fallbackMinutes = interprovincial && policy.interprovincial.enabled
+      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
     if (!alreadyAssigned && ageMinutes < fallbackMinutes) {
       throw new ConflictException('این سفارش در حال بررسی برای تجمیع است و هنوز نوبت پیشنهاد تکی آن نرسیده است.');
     }
@@ -386,9 +387,10 @@ export class LogisticsEngineService implements OnModuleInit {
       if (!cargo) continue;
       const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
       const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-      const fallbackMinutes = interprovincial ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+      const fallbackMinutes = interprovincial && policy.interprovincial.enabled
+      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
       if (ageMinutes < fallbackMinutes) continue;
-      if (rule.singleFallbackAfterMinutes > 0 && batchedOrderIds.has(String(order._id))) continue;
+      if (batchedOrderIds.has(String(order._id))) continue;
       if (await this.vehicleFor(driverId, cargo, policy, 'single')) output.push(order);
     }
     return output;
@@ -417,9 +419,10 @@ export class LogisticsEngineService implements OnModuleInit {
       if (!vehicle) continue;
       const rule = policy.vehicleRules[vehicle.vehicleType];
       const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-      const fallbackMinutes = interprovincial ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+      const fallbackMinutes = interprovincial && policy.interprovincial.enabled
+      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
       if ((Date.now() - cargo.createdAt.getTime()) / 60000 < fallbackMinutes) continue;
-      if (rule.singleFallbackAfterMinutes > 0 && batchedOrderIds.has(String(order._id))) continue;
+      if (batchedOrderIds.has(String(order._id))) continue;
       singleOrders.push({
         orderId: cargo.orderId, orderNumber: cargo.orderNumber, weightKg: cargo.weightKg,
         volumeM3: cargo.volumeM3, billableWeightKg: cargo.billableWeightKg,

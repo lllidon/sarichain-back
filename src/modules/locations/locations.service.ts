@@ -32,6 +32,14 @@ export class LocationsService {
       throw new Error('Reference cities contain an unknown province code.');
     }
 
+    const provinceCoordinates = provinces.filter(row => typeof row.latitude === 'number' && typeof row.longitude === 'number');
+    if (provinceCoordinates.length) await this.provinces.bulkWrite(provinceCoordinates.map(row => ({
+      updateOne: {
+        filter: { code: row.code, $or: [{ latitude: { $ne: row.latitude } }, { longitude: { $ne: row.longitude } }] },
+        update: { $set: { latitude: row.latitude, longitude: row.longitude } },
+      },
+    })));
+
     const cityCodes = new Set(await this.cities.distinct('code'));
     const missingCities = cities.filter(row => !cityCodes.has(row.code));
     for (let offset = 0; offset < missingCities.length; offset += 1000) {
@@ -39,10 +47,20 @@ export class LocationsService {
         updateOne: { filter: { code: row.code }, update: { $setOnInsert: row }, upsert: true },
       })));
     }
+
+    const cityCoordinates = cities.filter(row => typeof row.latitude === 'number' && typeof row.longitude === 'number');
+    for (let offset = 0; offset < cityCoordinates.length; offset += 500) {
+      await this.cities.bulkWrite(cityCoordinates.slice(offset, offset + 500).map(row => ({
+        updateOne: {
+          filter: { code: row.code, $or: [{ latitude: { $ne: row.latitude } }, { longitude: { $ne: row.longitude } }] },
+          update: { $set: { latitude: row.latitude, longitude: row.longitude } },
+        },
+      })));
+    }
   }
 
   listProvinces() {
-    return this.provinces.find().select('-_id code name').collation({ locale: 'fa' }).sort(nameSort).lean().exec();
+    return this.provinces.find().select('-_id code name latitude longitude').collation({ locale: 'fa' }).sort(nameSort).lean().exec();
   }
 
   async listCities(provinceCode: string | undefined, query: CatalogQueryDto) {
@@ -54,7 +72,7 @@ export class LocationsService {
       ...(term && { $or: [{ name: new RegExp(term.replace(/ی/g, '[یي]').replace(/ک/g, '[کك]'), 'iu') }, { code: term }] }),
     };
     const [items, total] = await Promise.all([
-      this.cities.find(filter).select('-_id code name provinceCode').collation({ locale: 'fa' })
+      this.cities.find(filter).select('-_id code name provinceCode latitude longitude').collation({ locale: 'fa' })
         .sort(nameSort).skip((query.page - 1) * query.limit).limit(query.limit).lean().exec(),
       this.cities.countDocuments(filter).exec(),
     ]);
@@ -63,7 +81,7 @@ export class LocationsService {
 
   async city(code: string) {
     if (!codePattern.test(code)) throw new BadRequestException('کد شهر معتبر نیست.');
-    const city = await this.cities.findOne({ code }).select('-_id code name provinceCode').lean();
+    const city = await this.cities.findOne({ code }).select('-_id code name provinceCode latitude longitude').lean();
     if (!city) throw new NotFoundException('شهر یافت نشد.');
     return city;
   }

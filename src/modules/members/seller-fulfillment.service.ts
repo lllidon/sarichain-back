@@ -6,11 +6,11 @@ import { runWithOptionalTransaction } from '../../database/transactions';
 const SELLER_STATES = ['pending', 'accepted', 'preparing', 'ready', 'handed_over'] as const;
 type SellerState = typeof SELLER_STATES[number];
 const NEXT: Record<SellerState, SellerState | null> = {
-  pending: 'accepted', accepted: 'preparing', preparing: 'ready', ready: 'handed_over', handed_over: null,
+  pending: 'accepted', accepted: 'preparing', preparing: 'ready', ready: null, handed_over: null,
 };
 const LABELS: Record<SellerState, string> = {
   pending: 'در انتظار بررسی', accepted: 'پذیرفته‌شده', preparing: 'در حال آماده‌سازی',
-  ready: 'آماده تحویل به حمل', handed_over: 'تحویل به حمل‌کننده',
+  ready: 'آماده بارگیری راننده', handed_over: 'بارگیری توسط راننده ثبت شد',
 };
 
 @Injectable()

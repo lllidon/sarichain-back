@@ -523,7 +523,10 @@ export class LogisticsEngineService implements OnModuleInit {
   private async createBatch(group: Cargo[], policy: LogisticsPolicy) {
     const selected = group.slice(0, policy.aggregation.maxOrders);
     if (selected.length < policy.aggregation.minOrders) return false;
-    const interprovincial = selected.some(item => item.originProvince && item.destinationProvince && item.originProvince !== item.destinationProvince);
+    // Do not consolidate a route whose province pair is unknown; otherwise a cross-province
+    // shipment could accidentally bypass the interprovincial minimums.
+    if (selected.some(item => !item.originProvince || !item.destinationProvince)) return false;
+    const interprovincial = selected.some(item => item.originProvince !== item.destinationProvince);
     if (interprovincial) {
       if (!policy.interprovincial.enabled || selected.length < policy.interprovincial.minOrders) return false;
       const weight = selected.reduce((sum, item) => sum + item.weightKg, 0);

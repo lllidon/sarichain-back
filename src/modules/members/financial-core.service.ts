@@ -211,6 +211,17 @@ export class FinancialCoreService implements OnModuleInit {
     return after;
   }
 
+  depositInstructions() {
+    const instructions = {
+      bankName: process.env.FINANCIAL_DEPOSIT_BANK_NAME || '',
+      accountHolder: process.env.FINANCIAL_DEPOSIT_ACCOUNT_HOLDER || '',
+      cardNumber: process.env.FINANCIAL_DEPOSIT_CARD_NUMBER || '',
+      iban: process.env.FINANCIAL_DEPOSIT_IBAN || '',
+      accountNumber: process.env.FINANCIAL_DEPOSIT_ACCOUNT_NUMBER || '',
+    };
+    return { configured: Boolean(instructions.bankName && instructions.accountHolder && (instructions.cardNumber || instructions.iban || instructions.accountNumber)), ...instructions };
+  }
+
   async summary(memberId: string) {
     const id = new Types.ObjectId(memberId);
     const member = await this.members.findOne({ _id: id }, { projection: { karshaBalance: 1 } });

@@ -30,11 +30,18 @@ const DEFAULT_BOARD_CONFIG = {
       { id: 'print', label: 'چاپ سفارش', type: 'print' },
     ] },
     { id: 'processing', title: 'در حال آماده‌سازی', statuses: ['processing'], color: 'amber', actions: [
-      { id: 'ship', label: 'ثبت ارسال', type: 'status', targetStatus: 'shipped' },
       { id: 'print', label: 'چاپ سفارش', type: 'print' },
     ] },
-    { id: 'shipped', title: 'ارسال شده', statuses: ['shipped'], color: 'violet', actions: [
-      { id: 'complete', label: 'تأیید تحویل', type: 'status', targetStatus: 'completed' },
+    { id: 'ready_for_pickup', title: 'آماده بارگیری راننده', statuses: ['ready_for_pickup'], color: 'violet', actions: [
+      { id: 'print', label: 'چاپ سفارش', type: 'print' },
+    ] },
+    { id: 'driver_assigned', title: 'راننده و زمان بارگیری تعیین شد', statuses: ['driver_assigned'], color: 'blue', actions: [
+      { id: 'print', label: 'چاپ سفارش', type: 'print' },
+    ] },
+    { id: 'in_transit', title: 'در مسیر تحویل', statuses: ['in_transit'], color: 'violet', actions: [
+      { id: 'print', label: 'چاپ سفارش', type: 'print' },
+    ] },
+    { id: 'shipped', title: 'ارسال قدیمی', statuses: ['shipped'], color: 'violet', actions: [
       { id: 'print', label: 'چاپ سفارش', type: 'print' },
     ] },
     { id: 'completed', title: 'تحویل شده', statuses: ['completed'], color: 'green', actions: [
@@ -204,7 +211,7 @@ export class StoreOrdersController {
     if (input.status === 'completed' && order.status !== 'completed') {
       throw new ConflictException('تکمیل سفارش فقط پس از تأیید کد دریافت توسط راننده امکان‌پذیر است.');
     }
-    if (['driver_assigned', 'in_transit', 'shipped'].includes(input.status || '') && order.status !== input.status) {
+    if (['ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped'].includes(input.status || '') && order.status !== input.status) {
       throw new ConflictException('مراحل بارگیری و حمل باید توسط راننده واگذارشده ثبت شوند.');
     }
     const now = new Date();
@@ -222,6 +229,9 @@ export class StoreOrdersController {
       }, { upsert: true });
     }
     if (input.status === 'cancelled' && order.status !== 'cancelled') {
+      if (['driver_assigned', 'in_transit', 'completed'].includes(order.status)) {
+        throw new ConflictException('پس از واگذاری حمل یا آغاز مسیر، لغو مستقیم سفارش مجاز نیست.');
+      }
       const meta = await this.db.collection<any>('orderMeta').findOne({ _id: id });
       if (meta?.payment?.settlementStatus === 'settled') {
         throw new ConflictException('سفارش تسویه‌شده قابل لغو نیست؛ فرایند مرجوعی و سند اصلاحی لازم است.');

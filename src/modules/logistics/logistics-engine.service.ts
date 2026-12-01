@@ -778,6 +778,29 @@ export class LogisticsEngineService implements OnModuleInit {
     }
   }
 
+  async completeShipmentForOrder(orderId: string) {
+    const order = await this.orders.findOne({ _id: orderId }, { projection: { logistics: 1, status: 1 } });
+    const shipmentId = order?.logistics?.shipmentId;
+    if (!shipmentId || order.status !== 'completed') return { completed: false };
+    const shipment = await this.shipments.findOne({ _id: shipmentId, status: 'assigned' });
+    if (!shipment) return { completed: false };
+    const remaining = await this.orders.countDocuments({
+      _id: { $in: shipment.orderIds ?? [] }, status: { $ne: 'completed' },
+    });
+    if (remaining > 0) return { completed: false, remaining };
+    const now = new Date();
+    const result = await this.shipments.updateOne({ _id: shipmentId, status: 'assigned' },
+      { $set: { status: 'completed', completedAt: now, updatedAt: now } });
+    if (result.modifiedCount) {
+      await this.db.collection<any>('logistics_events').updateOne(
+        { _id: String(shipmentId) + ':completed' },
+        { $setOnInsert: { shipmentId, type: 'shipment.completed', occurredAt: now,
+          payload: { orderIds: shipment.orderIds }, schemaVersion: 1 } }, { upsert: true },
+      );
+    }
+    return { completed: Boolean(result.modifiedCount), remaining: 0 };
+  }
+
   async listAdminShipments(status?: string) {
     const filter = status ? { status } : {};
     return this.shipments.find(filter).sort({ createdAt: -1 }).limit(200).toArray();

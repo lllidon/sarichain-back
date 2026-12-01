@@ -262,7 +262,10 @@ export class MarketplaceDriverOrdersController {
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
     const order = await this.orders.findOne({ _id: orderId, 'delivery.driverId': driver._id });
     if (!order) throw new NotFoundException('سفارش به حساب راننده شما واگذار نشده است.');
-    if (order.status === 'completed') return { orderId, status: 'completed', idempotent: true };
+    if (order.status === 'completed') {
+      await this.logistics.completeShipmentForOrder(orderId);
+      return { orderId, status: 'completed', idempotent: true };
+    }
     if (order.status !== 'in_transit' || !order.delivery?.confirmationCodeHash) {
       throw new ConflictException('سفارش هنوز در مسیر تحویل نیست یا کد تحویل صادر نشده است.');
     }
@@ -296,6 +299,7 @@ export class MarketplaceDriverOrdersController {
         actorId: driver._id, actorType: 'driver', occurredAt: now, payload: { confirmationVerified: true }, schemaVersion: 1 } },
       { upsert: true },
     );
+    await this.logistics.completeShipmentForOrder(orderId);
     return { orderId, status: 'completed', settled: true };
   }
 }

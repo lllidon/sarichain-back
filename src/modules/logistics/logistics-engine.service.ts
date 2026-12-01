@@ -20,6 +20,7 @@ export type LogisticsPolicy = {
   enabled: boolean;
   version: number;
   vehicleRules: Record<LogisticsVehicleType, VehicleRule>;
+  interprovincial: { enabled: boolean; minOrders: number; minWeightKg: number; minVolumeM3: number; maxWaitHours: number };
   aggregation: {
     enabled: boolean;
     scanIntervalSeconds: number;
@@ -60,6 +61,8 @@ type Cargo = {
   deadline?: Date;
   pickupText: string;
   destinationText: string;
+  originProvince: string;
+  destinationProvince: string;
 };
 type VehicleMatch = {
   vehicleType: LogisticsVehicleType;
@@ -81,6 +84,7 @@ const DEFAULT_POLICY: LogisticsPolicy = {
     truckette: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 250, minFillRatio: 0.15, maxStops: 20, defaultCapacityM3: 12, singleFallbackAfterMinutes: 60 },
     truck: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 1000, minFillRatio: 0.2, maxStops: 30, defaultCapacityM3: 30, singleFallbackAfterMinutes: 60 },
   },
+  interprovincial: { enabled: true, minOrders: 2, minWeightKg: 500, minVolumeM3: 2, maxWaitHours: 24 },
   aggregation: {
     enabled: true, scanIntervalSeconds: 60, minOrders: 2, maxOrders: 10,
     pickupRadiusKm: 15, destinationRadiusKm: 30, maxOfferMinutes: 20,
@@ -145,6 +149,7 @@ export class LogisticsEngineService implements OnModuleInit {
         type, { ...rule, ...(stored?.vehicleRules?.[type] ?? {}) },
       ])) as LogisticsPolicy['vehicleRules'],
       aggregation: { ...DEFAULT_POLICY.aggregation, ...(stored?.aggregation ?? {}) },
+      interprovincial: { ...DEFAULT_POLICY.interprovincial, ...(stored?.interprovincial ?? {}) },
       financial: { ...DEFAULT_POLICY.financial, ...(stored?.financial ?? {}) },
     };
   }
@@ -177,6 +182,26 @@ export class LogisticsEngineService implements OnModuleInit {
       }
       if (next.aggregation.minOrders > next.aggregation.maxOrders) {
         throw new ConflictException('حداقل تعداد سفارش نمی‌تواند از حداکثر بیشتر باشد.');
+      }
+    }
+    if (input.interprovincial !== undefined) {
+      if (!input.interprovincial || typeof input.interprovincial !== 'object' || Array.isArray(input.interprovincial)) {
+        throw new ConflictException('تنظیمات حمل بین‌استانی معتبر نیست.');
+      }
+      for (const [key, value] of Object.entries(input.interprovincial)) {
+        if (key === 'enabled') {
+          if (typeof value !== 'boolean') throw new ConflictException('وضعیت حمل بین‌استانی معتبر نیست.');
+          next.interprovincial.enabled = value;
+          continue;
+        }
+        const ranges: Record<string, [number, number]> = {
+          minOrders: [1, 100], minWeightKg: [0, 1000000], minVolumeM3: [0, 10000], maxWaitHours: [1, 720],
+        };
+        const range = ranges[key];
+        if (!range || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
+          throw new ConflictException('مقدار تنظیم حمل بین‌استانی معتبر نیست: ' + key);
+        }
+        (next.interprovincial as any)[key] = value;
       }
     }
     if (input.vehicleRules !== undefined) {
@@ -251,7 +276,7 @@ export class LogisticsEngineService implements OnModuleInit {
       const key = String(location.id);
       if (!pickups.has(key)) pickups.set(key, {
         latitude: Number(location.latitude), longitude: Number(location.longitude),
-        label: String(location.title ?? product?.name ?? 'محل بارگیری'),
+        label: String(location.title ?? product?.name ?? 'محل بارگیری'), province: location.province, city: location.city,
       });
     }
     const destination = order.delivery?.destination ?? order.delivery?.addressSnapshot;
@@ -259,6 +284,8 @@ export class LogisticsEngineService implements OnModuleInit {
     if (temperatureBands.size > 1) return null;
     const density = 250;
     const billableWeightKg = Math.max(weightKg, volumeM3 * density);
+    const destinationProvince = normalizeCargoText(String(destination.province ?? ''));
+    const originProvince = normalizeCargoText(String([...pickups.values()][0]?.province ?? ''));
     const destinationText = normalizeCargoText([destination.city, destination.province].filter(Boolean).join(' '));
     const pickupText = normalizeCargoText([...pickups.values()].map(point => point.label ?? '').join(' '));
     const deliveryFeeKar = Number(order.delivery?.fee ?? 0);
@@ -273,7 +300,7 @@ export class LogisticsEngineService implements OnModuleInit {
       },
       deliveryFeeKar, createdAt: order.createdAt ? new Date(order.createdAt) : new Date(),
       deadline: order.delivery?.date ? new Date(order.delivery.date) : undefined,
-      pickupText, destinationText,
+      pickupText, destinationText, originProvince, destinationProvince,
     };
   }
 
@@ -330,7 +357,9 @@ export class LogisticsEngineService implements OnModuleInit {
     const rule = policy.vehicleRules[type];
     if (!rule) throw new ConflictException('نوع وسیله نقلیه شما در سیاست لجستیک تعریف نشده است.');
     const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
-    if (!alreadyAssigned && ageMinutes < rule.singleFallbackAfterMinutes) {
+    const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
+    const fallbackMinutes = interprovincial ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+    if (!alreadyAssigned && ageMinutes < fallbackMinutes) {
       throw new ConflictException('این سفارش در حال بررسی برای تجمیع است و هنوز نوبت پیشنهاد تکی آن نرسیده است.');
     }
     const match = await this.vehicleFor(driverId, cargo, policy, 'single');
@@ -355,7 +384,9 @@ export class LogisticsEngineService implements OnModuleInit {
       const cargo = await this.cargoForOrder(order);
       if (!cargo) continue;
       const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
-      if (ageMinutes < rule.singleFallbackAfterMinutes) continue;
+      const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
+      const fallbackMinutes = interprovincial ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+      if (ageMinutes < fallbackMinutes) continue;
       if (rule.singleFallbackAfterMinutes > 0 && batchedOrderIds.has(String(order._id))) continue;
       if (await this.vehicleFor(driverId, cargo, policy, 'single')) output.push(order);
     }
@@ -384,7 +415,9 @@ export class LogisticsEngineService implements OnModuleInit {
       const vehicle = await this.vehicleFor(driverId, cargo, policy, 'single');
       if (!vehicle) continue;
       const rule = policy.vehicleRules[vehicle.vehicleType];
-      if ((Date.now() - cargo.createdAt.getTime()) / 60000 < rule.singleFallbackAfterMinutes) continue;
+      const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
+      const fallbackMinutes = interprovincial ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+      if ((Date.now() - cargo.createdAt.getTime()) / 60000 < fallbackMinutes) continue;
       if (rule.singleFallbackAfterMinutes > 0 && batchedOrderIds.has(String(order._id))) continue;
       singleOrders.push({
         orderId: cargo.orderId, orderNumber: cargo.orderNumber, weightKg: cargo.weightKg,
@@ -483,6 +516,15 @@ export class LogisticsEngineService implements OnModuleInit {
   private async createBatch(group: Cargo[], policy: LogisticsPolicy) {
     const selected = group.slice(0, policy.aggregation.maxOrders);
     if (selected.length < policy.aggregation.minOrders) return false;
+    const interprovincial = selected.some(item => item.originProvince && item.destinationProvince && item.originProvince !== item.destinationProvince);
+    if (interprovincial) {
+      if (!policy.interprovincial.enabled || selected.length < policy.interprovincial.minOrders) return false;
+      const weight = selected.reduce((sum, item) => sum + item.weightKg, 0);
+      const volume = selected.reduce((sum, item) => sum + item.volumeM3, 0);
+      if (weight < policy.interprovincial.minWeightKg || volume < policy.interprovincial.minVolumeM3) return false;
+      if (selected.some(item => item.originProvince !== selected[0].originProvince ||
+          item.destinationProvince !== selected[0].destinationProvince)) return false;
+    }
     const orderIds = selected.map(item => item.orderId).sort();
     const batchKey = createHash('sha256').update(orderIds.join(':') + ':v' + policy.version).digest('hex');
     if (await this.shipments.findOne({ batchKey })) return false;
@@ -616,6 +658,7 @@ export class LogisticsEngineService implements OnModuleInit {
         for (const candidate of candidates) {
           if (!remaining.has(candidate.orderId) || group.length >= policy.aggregation.maxOrders) continue;
           if (candidate.refrigerated !== anchor.refrigerated || candidate.temperatureBand !== anchor.temperatureBand) continue;
+          if (candidate.originProvince !== anchor.originProvince || candidate.destinationProvince !== anchor.destinationProvince) continue;
           if (distanceKm(anchor.pickups[0], candidate.pickups[0]) > policy.aggregation.pickupRadiusKm) continue;
           if (distanceKm(anchor.destination, candidate.destination) > policy.aggregation.destinationRadiusKm) continue;
           group.push(candidate);

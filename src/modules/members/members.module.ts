@@ -30,11 +30,11 @@ import { SellerFulfillmentController } from './seller-fulfillment.controller';
 import { SellerFulfillmentService } from './seller-fulfillment.service';
 import { KarshaLedgerService } from './karsha-ledger.service';
 import { FinancialCoreService } from './financial-core.service';
-import { WebFinancialController, AdminFinancialController } from './financial-core.controller';
+import { WebFinancialController, AdminFinancialController, TestGatewayPageController } from './financial-core.controller';
 
 @Module({
   imports: [CartModule, ProductsModule, AuthModule, OrganizationModule, LocationsModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]), MongooseModule.forFeature(memberModels)],
-  controllers: [WebFinancialController, AdminFinancialController, MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
+  controllers: [WebFinancialController, AdminFinancialController, TestGatewayPageController, MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
   providers: [FinancialCoreService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, WeeklyBasketSubscriptionService],
   exports: [MarketplaceAccounts],
 })

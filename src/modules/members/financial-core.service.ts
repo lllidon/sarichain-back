@@ -98,6 +98,12 @@ export class FinancialCoreService implements OnModuleInit {
     return createHmac('sha256', secret).update('test-gateway:' + depositId + ':' + idempotencyKey).digest('hex');
   }
 
+  private testGatewayBaseUrl() {
+    const configured = (process.env.PAYMENT_GATEWAY_BASE_URL || process.env.API_PUBLIC_URL || '').trim();
+    if (configured) return configured.replace(/\/+$/, '');
+    return 'http://localhost:' + (process.env.PORT || '3001');
+  }
+
   private financialEncryptionKey() {
     const value = process.env.FINANCIAL_DATA_ENCRYPTION_KEY || '';
     if (!/^[a-f0-9]{64}$/i.test(value)) throw new ServiceUnavailableException('کلید رمزنگاری اطلاعات بانکی تنظیم نشده است.');
@@ -264,7 +270,7 @@ export class FinancialCoreService implements OnModuleInit {
       if (existing) {
         if (existing.method === 'test_gateway' && existing.status === 'pending') {
           token = this.paymentToken(existing._id.toString(), scopedIdempotencyKey);
-          const base = (process.env.WEB_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+          const base = this.testGatewayBaseUrl();
           paymentUrl = base + '/payment/test-gateway/' + token;
         }
         return;
@@ -296,7 +302,7 @@ export class FinancialCoreService implements OnModuleInit {
           tokenHash: this.hash(token), status: 'pending', amountToman,
           expiresAt, createdAt: now,
         }, { session });
-        const base = (process.env.WEB_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+        const base = this.testGatewayBaseUrl();
         paymentUrl = base + '/payment/test-gateway/' + token;
       }
       await this.auditEvent(session, 'deposit.created', memberId, id.toString(), { method, amountToman });

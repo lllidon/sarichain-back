@@ -1,11 +1,12 @@
 import {
-  BadRequestException, Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards,
+  BadRequestException, Body, Controller, Get, Header, Headers, NotFoundException, Param, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import type { AccessRequest } from '../auth/access';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { FinancialCoreService } from './financial-core.service';
+import { renderTestGatewayPage } from './test-gateway-page';
 
 @ApiTags('financial-core')
 @Controller('web/karsha')
@@ -184,5 +185,18 @@ export class AdminFinancialController {
   approveRate(@Req() request: AccessRequest, @Param('id') id: string) {
     this.authorize(request);
     return this.financial.approveRate(id, request.userId);
+  }
+}
+
+@Controller('payment')
+export class TestGatewayPageController {
+  @Get('test-gateway/:token')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  @Header('Cache-Control', 'private, no-store, no-cache, must-revalidate')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Header('X-Content-Type-Options', 'nosniff')
+  render(@Param('token') token: string) {
+    if (!/^[a-f0-9]{64}$/i.test(token)) throw new NotFoundException('نشانی پرداخت معتبر نیست.');
+    return renderTestGatewayPage(token);
   }
 }

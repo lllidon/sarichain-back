@@ -250,28 +250,50 @@ export class FinancialCoreService implements OnModuleInit {
 
   async createDeposit(memberId: string, input: any, idempotencyKey: string) {
     const scopedIdempotencyKey = memberId + ':' + idempotencyKey;
-    const amountToman = this.toToman(input.amountToman);
     const method = input.method as DepositMethod;
+    const amountUnit = String(input.amountUnit || 'TOMAN').toUpperCase();
     if (!['test_gateway', 'bank_transfer'].includes(method)) throw new BadRequestException('روش شارژ معتبر نیست.');
+    if (!['TOMAN', 'KARSA'].includes(amountUnit)) throw new BadRequestException('واحد مبلغ شارژ معتبر نیست.');
     if (!scopedIdempotencyKey || scopedIdempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
     if (method === 'test_gateway' && process.env.FINANCIAL_TEST_GATEWAY_ENABLED !== 'true') throw new ServiceUnavailableException('درگاه آزمایشی هنوز توسط مدیر سامانه فعال نشده است.');
+
     const rate = await this.currentRate();
     const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
     if (rateMinor <= 0n) throw new ConflictException('نرخ کارسا معتبر نیست.');
-    const conversionNumerator = BigInt(amountToman) * KARSA_SCALE * 100n;
-    const atoms = conversionNumerator / rateMinor;
-    if (atoms <= 0n) throw new BadRequestException('مبلغ شارژ برای نرخ فعلی کافی نیست.');
+
+    let amountToman: number;
+    let atoms: bigint;
+    let conversionRemainder: string;
+    let roundingMode: string;
+    if (amountUnit === 'TOMAN') {
+      amountToman = this.toToman(input.amountToman);
+      const conversionNumerator = BigInt(amountToman) * KARSA_SCALE * 100n;
+      atoms = conversionNumerator / rateMinor;
+      conversionRemainder = (conversionNumerator % rateMinor).toString();
+      roundingMode = 'FLOOR_TO_1E-8_KARSA';
+      if (atoms <= 0n) throw new BadRequestException('مبلغ شارژ برای نرخ فعلی کافی نیست.');
+    } else {
+      atoms = this.toKarsaAtoms(input.amountKarsa);
+      const conversionNumerator = atoms * rateMinor;
+      const conversionDenominator = KARSA_SCALE * 100n;
+      const roundedToman = (conversionNumerator + conversionDenominator / 2n) / conversionDenominator;
+      if (roundedToman <= 0n || roundedToman > BigInt(MAX_TOMAN)) {
+        throw new BadRequestException('معادل تومانی کارسا خارج از محدوده مجاز است.');
+      }
+      amountToman = this.toToman(Number(roundedToman));
+      conversionRemainder = (conversionNumerator % conversionDenominator).toString();
+      roundingMode = 'HALF_UP_TO_TOMAN';
+    }
+
     const id = new Types.ObjectId();
     const memberObjectId = new Types.ObjectId(memberId);
     let paymentUrl: string | undefined;
-    let token: string | undefined;
     await this.inTransaction(async session => {
       const existing = await this.deposits.findOne({ idempotencyKey: scopedIdempotencyKey }, { session });
       if (existing) {
         if (existing.method === 'test_gateway' && existing.status === 'pending') {
-          token = this.paymentToken(existing._id.toString(), scopedIdempotencyKey);
-          const base = this.testGatewayBaseUrl();
-          paymentUrl = base + '/payment/test-gateway/' + token;
+          const token = this.paymentToken(existing._id.toString(), scopedIdempotencyKey);
+          paymentUrl = this.testGatewayBaseUrl() + '/payment/test-gateway/' + token;
         }
         return;
       }
@@ -280,7 +302,9 @@ export class FinancialCoreService implements OnModuleInit {
       const request = {
         _id: id, memberId: memberObjectId, method, status: 'pending', amountToman,
         amountKarsa: this.karsaNumber(atoms), amountKarsaAtoms: atoms.toString(),
-        conversionRemainder: (conversionNumerator % rateMinor).toString(), roundingMode: 'FLOOR_TO_1E-8_KARSA',
+        amountInputUnit: amountUnit,
+        amountInputValue: amountUnit === 'TOMAN' ? String(amountToman) : String(input.amountKarsa),
+        conversionRemainder, roundingMode,
         rateTomanPerKarsha: Number(rate.rateTomanPerKarsha), rateVersionId: rate._id,
         idempotencyKey: scopedIdempotencyKey, bankTransfer: method === 'bank_transfer' ? {
           trackingCode: String(input.trackingCode || '').trim().slice(0, 100),
@@ -295,17 +319,19 @@ export class FinancialCoreService implements OnModuleInit {
       }
       await this.deposits.insertOne(request, { session });
       if (method === 'test_gateway') {
-        token = this.paymentToken(id.toString(), scopedIdempotencyKey);
+        const token = this.paymentToken(id.toString(), scopedIdempotencyKey);
         const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
         await this.payments.insertOne({
           _id: new Types.ObjectId(), depositId: id, memberId: memberObjectId,
           tokenHash: this.hash(token), status: 'pending', amountToman,
           expiresAt, createdAt: now,
         }, { session });
-        const base = this.testGatewayBaseUrl();
-        paymentUrl = base + '/payment/test-gateway/' + token;
+        paymentUrl = this.testGatewayBaseUrl() + '/payment/test-gateway/' + token;
       }
-      await this.auditEvent(session, 'deposit.created', memberId, id.toString(), { method, amountToman });
+      await this.auditEvent(session, 'deposit.created', memberId, id.toString(), {
+        method, amountToman, amountKarsa: this.karsaNumber(atoms), amountUnit,
+        rateTomanPerKarsha: Number(rate.rateTomanPerKarsha),
+      });
     });
     const deposit = await this.deposits.findOne({ idempotencyKey: scopedIdempotencyKey });
     if (!deposit) throw new ConflictException('درخواست شارژ ثبت نشد.');

@@ -353,7 +353,7 @@ export class FinancialCoreService implements OnModuleInit {
       const existing = await this.withdrawals.findOne({ idempotencyKey }, { session });
       if (existing) return;
       const member = await this.ensureWallet(session, memberObjectId);
-      const available = BigInt(Math.max(0, Math.round(Number(member.karshaBalance || 0) * Number(KARSA_SCALE)));
+      const available = BigInt(Math.max(0, Math.round(Number(member.karshaBalance || 0) * Number(KARSA_SCALE))));
       if (available < atoms) throw new BadRequestException('موجودی آزاد کارسا کافی نیست.');
       const amount = this.karsaNumber(atoms);
       const lots = await this.lots.find({ memberId: memberObjectId, remainingAmount: { $gt: 0 } }, { session }).sort({ createdAt: 1, _id: 1 }).toArray();

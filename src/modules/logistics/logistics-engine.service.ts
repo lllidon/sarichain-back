@@ -7,6 +7,8 @@ export type LogisticsVehicleType = 'motorcycle' | 'car' | 'pickup' | 'van' | 'tr
 type VehicleRule = {
   allowSingleOrder: boolean;
   allowConsolidated: boolean;
+  supportsRefrigeration: boolean;
+  supportsFragile: boolean;
   minBillableWeightKg: number;
   minFillRatio: number;
   maxStops: number;
@@ -72,12 +74,12 @@ const DEFAULT_POLICY: LogisticsPolicy = {
   enabled: true,
   version: 1,
   vehicleRules: {
-    motorcycle: { allowSingleOrder: true, allowConsolidated: false, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 2, defaultCapacityM3: 0.08, singleFallbackAfterMinutes: 0 },
-    car: { allowSingleOrder: true, allowConsolidated: false, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 2, defaultCapacityM3: 0.6, singleFallbackAfterMinutes: 0 },
-    pickup: { allowSingleOrder: true, allowConsolidated: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 12, defaultCapacityM3: 3, singleFallbackAfterMinutes: 30 },
-    van: { allowSingleOrder: true, allowConsolidated: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 14, defaultCapacityM3: 6, singleFallbackAfterMinutes: 30 },
-    truckette: { allowSingleOrder: true, allowConsolidated: true, minBillableWeightKg: 250, minFillRatio: 0.15, maxStops: 20, defaultCapacityM3: 12, singleFallbackAfterMinutes: 60 },
-    truck: { allowSingleOrder: true, allowConsolidated: true, minBillableWeightKg: 1000, minFillRatio: 0.2, maxStops: 30, defaultCapacityM3: 30, singleFallbackAfterMinutes: 60 },
+    motorcycle: { allowSingleOrder: true, allowConsolidated: false, supportsRefrigeration: false, supportsFragile: false, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 2, defaultCapacityM3: 0.08, singleFallbackAfterMinutes: 0 },
+    car: { allowSingleOrder: true, allowConsolidated: false, supportsRefrigeration: false, supportsFragile: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 2, defaultCapacityM3: 0.6, singleFallbackAfterMinutes: 0 },
+    pickup: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: false, supportsFragile: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 12, defaultCapacityM3: 3, singleFallbackAfterMinutes: 30 },
+    van: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 14, defaultCapacityM3: 6, singleFallbackAfterMinutes: 30 },
+    truckette: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 250, minFillRatio: 0.15, maxStops: 20, defaultCapacityM3: 12, singleFallbackAfterMinutes: 60 },
+    truck: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 1000, minFillRatio: 0.2, maxStops: 30, defaultCapacityM3: 30, singleFallbackAfterMinutes: 60 },
   },
   aggregation: {
     enabled: true, scanIntervalSeconds: 60, minOrders: 2, maxOrders: 10,
@@ -187,7 +189,7 @@ export class LogisticsEngineService implements OnModuleInit {
         }
         const rule = (next.vehicleRules as any)[type] as VehicleRule;
         for (const [key, value] of Object.entries(values as Record<string, unknown>)) {
-          if (['allowSingleOrder', 'allowConsolidated'].includes(key)) {
+          if (['allowSingleOrder', 'allowConsolidated', 'supportsRefrigeration', 'supportsFragile'].includes(key)) {
             if (typeof value !== 'boolean') throw new ConflictException('مقدار قاعده ناوگان معتبر نیست.');
             (rule as any)[key] = value;
           } else if (['minBillableWeightKg', 'minFillRatio', 'maxStops', 'defaultCapacityM3', 'singleFallbackAfterMinutes'].includes(key)) {
@@ -274,7 +276,7 @@ export class LogisticsEngineService implements OnModuleInit {
     };
   }
 
-  private async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'> & { dropoffCount?: number },
+  private async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'> & { dropoffCount?: number; refrigerated?: boolean; fragile?: boolean },
     policy: LogisticsPolicy, mode: 'single' | 'consolidated'): Promise<VehicleMatch | null> {
     const member = await this.members.findOne({ _id: driverId, serviceTypes: 'driver', 'driverReview.status': 'approved', isActive: { $ne: false } },
       { projection: { serviceArea: 1, vehicle: 1, fullName: 1, organization: 1 } });
@@ -286,6 +288,8 @@ export class LogisticsEngineService implements OnModuleInit {
     const rule = policy.vehicleRules[type];
     if (mode === 'single' && !rule.allowSingleOrder) return null;
     if (mode === 'consolidated' && !rule.allowConsolidated) return null;
+    if (cargo.refrigerated && !rule.supportsRefrigeration) return null;
+    if (cargo.fragile && !rule.supportsFragile) return null;
     const capacityKg = Number(profile.capacityKg);
     const capacityM3 = Number(profile.capacityM3 ?? rule.defaultCapacityM3);
     if (!Number.isFinite(capacityKg) || capacityKg <= 0 || !Number.isFinite(capacityM3) || capacityM3 <= 0) return null;
@@ -397,6 +401,7 @@ export class LogisticsEngineService implements OnModuleInit {
         pickups: shipment.pickups ?? [],
         destination: shipment.destination,
         dropoffCount: (shipment.destinations ?? []).length || 1,
+        refrigerated: Boolean(shipment.refrigerated), fragile: Boolean(shipment.fragile),
         destinationText: shipment.destinationText ?? '',
         pickupText: shipment.pickupText ?? '',
       }, policy, 'consolidated');
@@ -535,20 +540,59 @@ export class LogisticsEngineService implements OnModuleInit {
     return true;
   }
 
+  private async recoverStaleAcceptances() {
+    const cutoff = new Date(Date.now() - 120_000);
+    const stale = await this.shipments.find({ status: 'accepting', acceptingAt: { $lte: cutoff } }).limit(50).toArray();
+    for (const shipment of stale) {
+      const orderIds = (shipment.orderIds ?? []) as string[];
+      const rows = await this.orders.find({ _id: { $in: orderIds } }).toArray();
+      const allAssigned = rows.length === orderIds.length && rows.every(order =>
+        order.status === 'driver_assigned' &&
+        String(order.delivery?.driverId) === String(shipment.assignedDriverId) &&
+        String(order.logistics?.shipmentId) === String(shipment._id));
+      if (allAssigned) {
+        await this.shipments.updateOne({ _id: shipment._id, status: 'accepting' },
+          { $set: { status: 'assigned', acceptedAt: shipment.acceptingAt ?? new Date(), recoveredAt: new Date(), updatedAt: new Date() } });
+        continue;
+      }
+      const rollback = rows.filter(order =>
+        order.status === 'driver_assigned' &&
+        String(order.delivery?.driverId) === String(shipment.assignedDriverId) &&
+        String(order.logistics?.shipmentId) === String(shipment._id));
+      for (const order of rollback) {
+        const orderId = String(order._id);
+        await this.orders.updateOne({ _id: order._id, status: 'driver_assigned', 'logistics.shipmentId': shipment._id },
+          { $set: { status: 'ready_for_pickup', updatedAt: new Date() },
+            $unset: { 'delivery.driverId': '', 'delivery.driverName': '', 'delivery.loadingDate': '',
+              'delivery.loadingSlot': '', 'delivery.driverAcceptedAt': '', logistics: '' } });
+        await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
+          { $set: { 'shipping.status': 'pending', updatedAt: new Date() }, $unset: { 'shipping.driverId': '' } });
+        await this.db.collection<any>('orderEvents').deleteOne({ _id: orderId + ':driver-assigned' });
+      }
+      await this.db.collection<any>('logistics_order_locks').deleteMany({ shipmentId: shipment._id });
+      await this.shipments.updateOne({ _id: shipment._id, status: 'accepting' },
+        { $set: { status: 'offered', recoveredAt: new Date(), lastAcceptanceError: 'Recovered incomplete acceptance after worker restart', updatedAt: new Date() },
+          $unset: { assignedDriverId: '', driverName: '', vehicleType: '', loadingDate: '', loadingSlot: '', acceptingAt: '' } });
+      this.logger.warn('Recovered incomplete consolidated shipment acceptance: ' + String(shipment._id));
+    }
+  }
+
   async runBatching() {
     const policy = await this.getPolicy();
     if (!policy.enabled || !policy.aggregation.enabled || !(await this.acquireWorkerLease())) return { created: 0 };
     let created = 0;
     try {
+      await this.recoverStaleAcceptances();
       const now = new Date();
       await this.shipments.updateMany({ status: 'offered', expiresAt: { $lte: now } },
         { $set: { status: 'expired', expiredAt: now, updatedAt: now } });
-      const [orders, activeShipments] = await Promise.all([
+      const [orders, activeShipments, locks] = await Promise.all([
         this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } })
           .sort({ createdAt: 1 }).limit(200).toArray(),
         this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }, { projection: { orderIds: 1 } }).toArray(),
+        this.db.collection<any>('logistics_order_locks').find({}, { projection: { _id: 1 } }).toArray(),
       ]);
-      const occupied = new Set(activeShipments.flatMap(shipment => shipment.orderIds ?? []));
+      const occupied = new Set([...activeShipments.flatMap(shipment => shipment.orderIds ?? []), ...locks.map(lock => String(lock._id))]);
       const ids = orders.map(order => String(order._id)).filter(id => !occupied.has(id));
       if (!ids.length) return { created };
       const paid = await this.db.collection<any>('orderMeta').find({
@@ -605,6 +649,7 @@ export class LogisticsEngineService implements OnModuleInit {
       billableWeightKg: shipment.totalBillableWeightKg, volumeM3: shipment.totalVolumeM3,
       pickups: shipment.pickups ?? [], destination: shipment.destination,
       dropoffCount: (shipment.destinations ?? []).length || 1,
+      refrigerated: Boolean(shipment.refrigerated), fragile: Boolean(shipment.fragile),
       pickupText: shipment.pickupText ?? '', destinationText: shipment.destinationText ?? '',
     }, policy, 'consolidated');
     if (!match) throw new ConflictException('ظرفیت یا نوع وسیله شما برای این محموله مناسب نیست.');

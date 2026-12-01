@@ -444,7 +444,7 @@ export class FinancialCoreService implements OnModuleInit {
 
   async adminList(kind: 'deposits' | 'withdrawals', status = 'pending', page = 1) {
     const collection = kind === 'deposits' ? this.deposits : this.withdrawals;
-    const filter = status === 'all' ? {} : { status };
+    const filter = status === 'all' ? {} : status.includes(',') ? { status: { $in: status.split(',').map(value => value.trim()).filter(Boolean) } } : { status };
     const [items, total] = await Promise.all([
       collection.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 50).limit(50).toArray(),
       collection.countDocuments(filter),

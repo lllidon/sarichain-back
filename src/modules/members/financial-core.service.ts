@@ -29,6 +29,7 @@ export class FinancialCoreService implements OnModuleInit {
   private get payments() { return this.col('financial_test_payments'); }
   private get rates() { return this.col('financial_rate_versions'); }
   private get audit() { return this.col('financial_audit_logs'); }
+  private get reconciliations() { return this.col('financial_reconciliations'); }
   private get wallets() { return this.col('financial_wallets'); }
   private get legacyLedger() { return this.col('karsha_ledger'); }
   private get lots() { return this.col('karsha_wallet_lots'); }
@@ -597,4 +598,67 @@ export class FinancialCoreService implements OnModuleInit {
     ]);
     return { items, total, page, limit: 50 };
   }
+  async listReconciliations() {
+    return { items: await this.reconciliations.find({}).sort({ createdAt: -1 }).limit(20).toArray() };
+  }
+
+  async runReconciliation(actorId: string) {
+    const [members, lotRows, reservedRows] = await Promise.all([
+      this.members.find({ karshaBalance: { $ne: 0 } }, { projection: { _id: 1, karshaBalance: 1 } }).toArray(),
+      this.lots.aggregate([{ $group: { _id: '$memberId', total: { $sum: '$remainingAmount' } } }]).toArray(),
+      this.wallets.aggregate([{ $group: { _id: null, total: { $sum: '$reservedKarsa' } } }]).toArray(),
+    ]);
+    const lotsByMember = new Map(lotRows.map(row => [String(row._id), Number(row.total || 0)]));
+    const issues: Array<Record<string, unknown>> = [];
+    let walletCount = 0;
+    for (const member of members) {
+      walletCount += 1;
+      const balance = Number(member.karshaBalance || 0);
+      const lotBalance = lotsByMember.get(String(member._id)) || 0;
+      if (Math.abs(balance - lotBalance) > 0.00000001) {
+        issues.push({ kind: 'wallet_lot_mismatch', memberId: String(member._id), memberBalance: balance, lotBalance });
+      }
+    }
+    let journalCount = 0;
+    let journalIssueCount = 0;
+    const cursor = this.journals.find({ status: 'posted' }, { projection: { _id: 1, journalNumber: 1, entries: 1 } });
+    for await (const journal of cursor) {
+      journalCount += 1;
+      const totals = new Map<string, { debit: bigint; credit: bigint }>();
+      for (const entry of journal.entries || []) {
+        const current = totals.get(entry.currency) || { debit: 0n, credit: 0n };
+        current.debit += BigInt(entry.debitMinor || '0');
+        current.credit += BigInt(entry.creditMinor || '0');
+        totals.set(entry.currency, current);
+      }
+      for (const [currency, total] of totals) {
+        if (total.debit !== total.credit) {
+          journalIssueCount += 1;
+          if (issues.length < 500) issues.push({
+            kind: 'unbalanced_journal', journalId: String(journal._id),
+            journalNumber: journal.journalNumber, currency,
+            debitMinor: total.debit.toString(), creditMinor: total.credit.toString(),
+          });
+        }
+      }
+    }
+    const result = {
+      _id: new Types.ObjectId(), createdAt: new Date(), createdBy: actorId,
+      status: issues.length ? 'issues_found' : 'balanced',
+      summary: {
+        walletsChecked: walletCount, journalsChecked: journalCount,
+        walletLotMismatches: issues.filter(item => item.kind === 'wallet_lot_mismatch').length,
+        unbalancedJournals: journalIssueCount,
+        reservedKarsa: Number(reservedRows[0]?.total || 0),
+      },
+      issues: issues.slice(0, 500),
+    };
+    await this.reconciliations.insertOne(result);
+    await this.audit.insertOne({
+      _id: new Types.ObjectId(), event: 'reconciliation.completed', actorId,
+      targetId: result._id.toString(), createdAt: new Date(), metadata: result.summary,
+    });
+    return result;
+  }
+
 }

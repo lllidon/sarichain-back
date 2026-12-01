@@ -3,6 +3,8 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 abstract class Location {
   @Prop({ required: true, unique: true, match: /^\d{1,10}$/ }) code!: string;
   @Prop({ required: true, trim: true }) name!: string;
+  @Prop({ type: Number, min: -90, max: 90 }) latitude?: number;
+  @Prop({ type: Number, min: -180, max: 180 }) longitude?: number;
 }
 
 @Schema({ collection: 'provinces', versionKey: false })

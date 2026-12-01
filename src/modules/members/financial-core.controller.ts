@@ -1,0 +1,163 @@
+import {
+  BadRequestException, Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { AccessTokenGuard } from '../auth/access-token.guard';
+import type { AccessRequest } from '../auth/access';
+import { MarketplaceAccounts } from './marketplace-account.service';
+import { FinancialCoreService } from './financial-core.service';
+
+@ApiTags('financial-core')
+@Controller('web/karsha')
+export class WebFinancialController {
+  constructor(private readonly accounts: MarketplaceAccounts, private readonly financial: FinancialCoreService) {}
+
+  @Get('financial-summary')
+  @ApiBearerAuth()
+  async summary(@Headers('authorization') authorization?: string) {
+    const member = await this.accounts.requireMember(authorization);
+    return this.financial.summary(member.id);
+  }
+
+  @Post('deposits')
+  @ApiBearerAuth()
+  async createDeposit(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const member = await this.accounts.requireMember(authorization);
+    return this.financial.createDeposit(member.id, body, key || '');
+  }
+
+  @Get('deposits')
+  @ApiBearerAuth()
+  async deposits(@Headers('authorization') authorization?: string) {
+    const member = await this.accounts.requireMember(authorization);
+    return this.financial.listMemberDeposits(member.id);
+  }
+
+  @Post('withdrawals')
+  @ApiBearerAuth()
+  async createWithdrawal(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const member = await this.accounts.requireMember(authorization);
+    return this.financial.createWithdrawal(member.id, body, key || '');
+  }
+
+  @Get('withdrawals')
+  @ApiBearerAuth()
+  async withdrawals(@Headers('authorization') authorization?: string) {
+    const member = await this.accounts.requireMember(authorization);
+    return this.financial.listMemberWithdrawals(member.id);
+  }
+
+  @Get('test-payments/:token')
+  async testPayment(@Param('token') token: string) {
+    return this.financial.getTestPayment(token);
+  }
+
+  @Post('test-payments/:token/confirm')
+  async confirmTestPayment(@Param('token') token: string) {
+    return this.financial.resolveTestPayment(token, 'confirm');
+  }
+
+  @Post('test-payments/:token/cancel')
+  async cancelTestPayment(@Param('token') token: string) {
+    return this.financial.resolveTestPayment(token, 'cancel');
+  }
+}
+
+@ApiTags('financial-admin')
+@ApiBearerAuth()
+@UseGuards(AccessTokenGuard)
+@Controller('admin/financial')
+export class AdminFinancialController {
+  constructor(private readonly financial: FinancialCoreService) {}
+
+  private authorize(request: AccessRequest) {
+    if (!['management', 'admin'].includes(request.access.role)) {
+      throw new BadRequestException('دسترسی مدیریت مالی لازم است.');
+    }
+  }
+
+  @Get('dashboard')
+  dashboard(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.financial.adminDashboard();
+  }
+
+  @Get('ledger')
+  ledger(@Req() request: AccessRequest, @Query('page') page = '1') {
+    this.authorize(request);
+    const value = /^\d+$/.test(page) ? Math.max(1, Math.min(100000, Number(page))) : 1;
+    return this.financial.listLedger(value);
+  }
+
+  @Get('deposits')
+  deposits(@Req() request: AccessRequest, @Query('status') status = 'pending', @Query('page') page = '1') {
+    this.authorize(request);
+    const value = /^\d+$/.test(page) ? Math.max(1, Math.min(100000, Number(page))) : 1;
+    return this.financial.adminList('deposits', status, value);
+  }
+
+  @Post('deposits/:id/review')
+  reviewDeposit(
+    @Req() request: AccessRequest,
+    @Param('id') id: string,
+    @Body() body: { status?: string; note?: string },
+  ) {
+    this.authorize(request);
+    if (!['approved', 'rejected'].includes(body.status || '') || (body.note && body.note.length > 500)) {
+      throw new BadRequestException('تصمیم یا توضیحات معتبر نیست.');
+    }
+    return this.financial.reviewDeposit(id, request.userId, body.status as 'approved' | 'rejected', body.note || '');
+  }
+
+  @Get('withdrawals')
+  withdrawals(@Req() request: AccessRequest, @Query('status') status = 'pending', @Query('page') page = '1') {
+    this.authorize(request);
+    const value = /^\d+$/.test(page) ? Math.max(1, Math.min(100000, Number(page))) : 1;
+    return this.financial.adminList('withdrawals', status, value);
+  }
+
+  @Post('withdrawals/:id/review')
+  reviewWithdrawal(
+    @Req() request: AccessRequest,
+    @Param('id') id: string,
+    @Body() body: { status?: string; note?: string },
+  ) {
+    this.authorize(request);
+    if (!['approved', 'rejected'].includes(body.status || '') || (body.note && body.note.length > 500)) {
+      throw new BadRequestException('تصمیم یا توضیحات معتبر نیست.');
+    }
+    return this.financial.reviewWithdrawal(id, request.userId, body.status as 'approved' | 'rejected', body.note || '');
+  }
+
+  @Post('withdrawals/:id/settle')
+  settleWithdrawal(@Req() request: AccessRequest, @Param('id') id: string, @Body() body: { trackingCode?: string }) {
+    this.authorize(request);
+    return this.financial.settleWithdrawal(id, request.userId, String(body.trackingCode || ''));
+  }
+
+  @Get('rates')
+  rates(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.financial.listRates();
+  }
+
+  @Post('rates/proposals')
+  proposeRate(@Req() request: AccessRequest, @Body() body: Record<string, unknown>) {
+    this.authorize(request);
+    return this.financial.proposeRate(request.userId, body);
+  }
+
+  @Post('rates/:id/approve')
+  approveRate(@Req() request: AccessRequest, @Param('id') id: string) {
+    this.authorize(request);
+    return this.financial.approveRate(id, request.userId);
+  }
+}

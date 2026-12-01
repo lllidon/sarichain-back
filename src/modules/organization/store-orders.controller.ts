@@ -21,12 +21,10 @@ const BOARD_STATUSES = ['pending', 'confirmed', 'processing', 'ready_for_pickup'
 const DEFAULT_BOARD_CONFIG = {
   columns: [
     { id: 'pending', title: 'سفارش جدید', statuses: ['pending'], color: 'slate', actions: [
-      { id: 'confirm', label: 'تأیید سفارش', type: 'status', targetStatus: 'confirmed' },
-      { id: 'reject', label: 'رد سفارش', type: 'status', targetStatus: 'cancelled' },
+      { id: 'reject', label: 'لغو سفارش', type: 'status', targetStatus: 'cancelled' },
       { id: 'print', label: 'چاپ سفارش', type: 'print' },
     ] },
     { id: 'confirmed', title: 'تأیید شده', statuses: ['confirmed'], color: 'blue', actions: [
-      { id: 'prepare', label: 'شروع آماده‌سازی', type: 'status', targetStatus: 'processing' },
       { id: 'print', label: 'چاپ سفارش', type: 'print' },
     ] },
     { id: 'processing', title: 'در حال آماده‌سازی', statuses: ['processing'], color: 'amber', actions: [
@@ -72,7 +70,14 @@ export class StoreOrdersController {
   @Get('board-config')
   async getBoardConfig() {
     const stored = await this.db.collection<any>('storeOrderBoardSettings').findOne({ _id: 'default' });
-    return stored?.config ?? DEFAULT_BOARD_CONFIG;
+    const config = stored?.config ?? DEFAULT_BOARD_CONFIG;
+    return {
+      columns: (config.columns ?? DEFAULT_BOARD_CONFIG.columns).map((column: any) => ({
+        ...column,
+        actions: (column.actions ?? []).filter((action: any) => action.type === 'print' ||
+          (action.type === 'status' && action.targetStatus === 'cancelled')),
+      })),
+    };
   }
 
   @Put('board-config')
@@ -97,7 +102,7 @@ export class StoreOrdersController {
         if (!action || typeof action.id !== 'string' || typeof action.label !== 'string' ||
             !action.id.trim() || !action.label.trim() || action.label.length > 40 ||
             !['status', 'print'].includes(action.type) ||
-            (action.type === 'status' && !BOARD_STATUSES.includes(action.targetStatus))) {
+            (action.type === 'status' && action.targetStatus !== 'cancelled')) {
           throw new BadRequestException('یکی از دکمه‌های عملیاتی ستون معتبر نیست.');
         }
         return { id: action.id.slice(0, 40), label: action.label.trim(), type: action.type,

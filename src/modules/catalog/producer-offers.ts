@@ -6,13 +6,24 @@ export function customerFacingPrice(producerPrice: number) {
 }
 
 export interface ProducerPriceRange { min: number; max: number }
-type PriceRangeSource = { price?: { min?: number; max?: number } | null } | null | undefined;
+type PriceRangeSource = { price?: { min?: number | string; max?: number | string } | null } | null | undefined;
 
-export function configuredProducerPriceRange(product: PriceRangeSource, master?: PriceRangeSource): ProducerPriceRange | null {
-  const range = product?.price ?? master?.price;
-  if (!range || typeof range.min !== 'number' || typeof range.max !== 'number' ||
-      !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min < 0 || range.max < range.min) return null;
-  return { min: range.min, max: range.max };
+export const DEFAULT_PRODUCER_PRICE_RANGE: Readonly<ProducerPriceRange> = Object.freeze({ min: 0, max: 2 });
+
+function numericPriceBound(value: number | string | undefined) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim()) return Number(value.trim());
+  return NaN;
+}
+
+export function configuredProducerPriceRange(product: PriceRangeSource, master?: PriceRangeSource): ProducerPriceRange {
+  for (const range of [product?.price, master?.price]) {
+    if (!range) continue;
+    const min = numericPriceBound(range.min);
+    const max = numericPriceBound(range.max);
+    if (Number.isFinite(min) && Number.isFinite(max) && min >= 0 && max >= min) return { min, max };
+  }
+  return { ...DEFAULT_PRODUCER_PRICE_RANGE };
 }
 
 interface OfferEntry {

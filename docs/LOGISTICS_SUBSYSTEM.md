@@ -50,7 +50,7 @@ The module creates its own indexes during initialization. No mandatory Replica S
 
 Vehicle rules are stored in logistics_policies and can be changed through the management API. The initial defaults distinguish motorcycles, cars, pickups, vans, truckettes, and trucks. Rules include single/consolidated eligibility, minimum billable weight, minimum capacity fill, maximum stops, default volume capacity, fallback delay, refrigeration support, and fragile-cargo support.
 
-The default minimum single-order weights for truckette and truck prevent small parcels from appearing in heavy-vehicle feeds. The values are initial operational defaults, not legal payload certifications; each vehicle's approved capacityKg remains the hard upper bound.
+The default minimum single-order weights for truckette and truck prevent small parcels from appearing in heavy-vehicle feeds. The values are initial operational defaults, not legal payload certifications; each vehicle's approved capacityKg remains the hard upper bound. Cold-chain cargo requires both the vehicle-type policy capability and a driver vehicle profile whose bodyType is explicitly refrigerated.
 
 Cargo is derived from the order item and product physical data. If product dimensions or weight are absent, the current catalog delivery defaults are used for estimation. New product/order snapshots should be added before changing physical product metadata semantics.
 
@@ -81,7 +81,7 @@ pickup_at_farm is a zero-fee delivery method. It requires each selected offer to
 
 Interprovincial candidates use a separate policy: minimum order count, minimum weight, minimum volume, and maximum wait hours. The worker only groups orders with the same known origin/destination province pair. After the configured wait, the normal single-order fallback rules can expose sufficiently large freight to eligible heavy vehicles.
 
-Province metadata must be present on the producer pickup location and customer destination to classify a route as interprovincial.
+Province metadata must be present on every producer pickup location and the customer destination to classify a route as interprovincial. Orders with missing province metadata are not consolidated until the route can be classified safely.
 
 ## Operational safeguards
 

@@ -50,8 +50,8 @@ export class SellerFulfillmentService {
       bucket.push({
         id: String(line._id), name: line.name, sku: line.sku, quantity: line.quantity,
         baseQuantity: line.baseQuantity, unitName: line.unitName, unit: line.unit,
-        sellerName: line.sellerName, price: line.unitPrice?.max ?? line.unitPrice?.min,
-        subtotal: line.lineSubtotal?.max ?? line.lineSubtotal?.min,
+        sellerName: line.sellerName, price: Number(line.producerUnitPrice ?? line.unitPrice?.max ?? line.unitPrice?.min ?? 0) / 1_000_000,
+        subtotal: Number(line.producerLineSubtotal ?? line.lineSubtotal?.max ?? line.lineSubtotal?.min ?? 0) / 1_000_000,
       });
       linesByOrder.set(id, bucket);
     }
@@ -68,7 +68,7 @@ export class SellerFulfillmentService {
         updatedAt: fulfillment?.updatedAt ?? order.updatedAt, status: state, statusLabel: LABELS[state],
         nextStatus: NEXT[state], buyer: { name: buyer?.organization || buyer?.fullName || 'مشتری ساری‌چین', city: buyer?.city || address.city || '', province: buyer?.province || address.province || '' },
         items: linesByOrder.get(id) ?? [], itemCount: (linesByOrder.get(id) ?? []).length,
-        total: Number(order.total || 0) / 1_000_000,
+        total: (linesByOrder.get(id) ?? []).reduce((sum, line) => sum + Number(line.subtotal || 0), 0),
         delivery: { method: delivery.method, dispatchDate: delivery.dispatchDate, slot: delivery.slot,
           addressTitle: address.title, city: address.city, province: address.province, shippingStatus: shipping.status },
         allowedToPrepare: order.status === 'confirmed' || ['paid', 'confirmed'].includes(metaByOrder.get(id)?.payment?.status),
@@ -120,6 +120,37 @@ export class SellerFulfillmentService {
           orderId, sellerId, fromStatus: previous, toStatus: target, actorId: memberId,
           occurredAt: now, schemaVersion: 1,
         }, { session });
+
+        const sellerIds = (await this.db.collection<any>('orderItems').distinct('sellerId', { orderId }, { session })).map(String);
+        const fulfillmentRows = sellerIds.length
+          ? await collection.find({ orderId, sellerId: { $in: sellerIds } }, { session }).toArray() : [];
+        const stateBySeller = new Map(fulfillmentRows.map(row => [String(row.sellerId), row.status]));
+        const allAccepted = sellerIds.length > 0 && sellerIds.every(id => ['accepted', 'preparing', 'ready', 'handed_over'].includes(stateBySeller.get(id)));
+        const allReady = sellerIds.length > 0 && sellerIds.every(id => ['ready', 'handed_over'].includes(stateBySeller.get(id)));
+        const anyPreparing = sellerIds.some(id => ['preparing', 'ready', 'handed_over'].includes(stateBySeller.get(id)));
+        const nextOrderStatus = allReady ? 'ready_for_pickup' : anyPreparing ? 'processing' : allAccepted ? 'confirmed' : 'pending';
+        const progression = ['pending', 'confirmed', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit', 'completed'];
+        const nextRank = progression.indexOf(nextOrderStatus);
+        const earlierStatuses = progression.slice(0, nextRank);
+        if (earlierStatuses.length) {
+          const orderUpdate = await this.db.collection<any>('orders').updateOne(
+            { _id: orderId, status: { $in: earlierStatuses } },
+            { $set: { status: nextOrderStatus, updatedAt: now } }, { session },
+          );
+          if (orderUpdate.modifiedCount) {
+            await this.db.collection<any>('orderEvents').updateOne(
+              { _id: orderId + ':status:' + nextOrderStatus },
+              { $setOnInsert: { orderId, type: 'order.status_changed', fromStatus: order.status,
+                toStatus: nextOrderStatus, actorId: memberId, actorType: 'seller',
+                occurredAt: now, payload: { source: 'seller_fulfillment' }, schemaVersion: 1 } },
+              { upsert: true, session },
+            );
+            if (nextOrderStatus === 'ready_for_pickup') {
+              await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
+                { $set: { 'shipping.status': 'ready_for_pickup', updatedAt: now } }, { session });
+            }
+          }
+        }
         response = { orderId, status: target, statusLabel: LABELS[target as SellerState], updatedAt: now };
       return response;
     });

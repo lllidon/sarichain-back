@@ -143,6 +143,18 @@ export class AdminFinancialController {
     return this.financial.settleWithdrawal(id, request.userId, String(body.trackingCode || ''));
   }
 
+  @Get('reconciliation')
+  reconciliation(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.financial.listReconciliations();
+  }
+
+  @Post('reconciliation/run')
+  runReconciliation(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.financial.runReconciliation(request.userId);
+  }
+
   @Get('rates')
   rates(@Req() request: AccessRequest) {
     this.authorize(request);

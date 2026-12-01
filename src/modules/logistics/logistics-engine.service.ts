@@ -306,8 +306,16 @@ export class LogisticsEngineService implements OnModuleInit {
 
   async assertSingleOrderEligible(driverId: Types.ObjectId, orderId: string) {
     const policy = await this.getPolicy();
-    const order = await this.orders.findOne({ _id: orderId, status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } });
+    const order = await this.orders.findOne({
+      _id: orderId,
+      $or: [
+        { status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } },
+        { status: 'driver_assigned', 'delivery.driverId': driverId, 'logistics.mode': 'single' },
+      ],
+    });
     if (!order) throw new ConflictException('این سفارش دیگر برای پذیرش در دسترس نیست.');
+    const alreadyAssigned = order.status === 'driver_assigned' && String(order.delivery?.driverId) === String(driverId);
+    if (!policy.enabled && !alreadyAssigned) throw new ConflictException('موتور لجستیک موقتاً غیرفعال است.');
     const cargo = await this.cargoForOrder(order);
     if (!cargo) throw new ConflictException('اطلاعات وزن، حجم یا موقعیت سفارش برای تخصیص حمل کامل نیست.');
     const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
@@ -316,7 +324,7 @@ export class LogisticsEngineService implements OnModuleInit {
     const rule = policy.vehicleRules[type];
     if (!rule) throw new ConflictException('نوع وسیله نقلیه شما در سیاست لجستیک تعریف نشده است.');
     const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
-    if (ageMinutes < rule.singleFallbackAfterMinutes) {
+    if (!alreadyAssigned && ageMinutes < rule.singleFallbackAfterMinutes) {
       throw new ConflictException('این سفارش در حال بررسی برای تجمیع است و هنوز نوبت پیشنهاد تکی آن نرسیده است.');
     }
     const match = await this.vehicleFor(driverId, cargo, policy, 'single');
@@ -326,6 +334,7 @@ export class LogisticsEngineService implements OnModuleInit {
 
   async filterSingleOrderOffers(driverId: Types.ObjectId, rows: any[]) {
     const policy = await this.getPolicy();
+    if (!policy.enabled) return [];
     const output: any[] = [];
     for (const order of rows) {
       const cargo = await this.cargoForOrder(order);

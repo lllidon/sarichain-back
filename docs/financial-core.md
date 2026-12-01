@@ -26,6 +26,7 @@ All members of the replica set should be on independent hosts for host-level fau
     FINANCIAL_DATA_ENCRYPTION_KEY=<64-hex-character-AES-256-key>
     PAYMENT_GATEWAY_BASE_URL=https://your-api-host.example
     WEB_BASE_URL=https://your-web-host.example
+    callback_url=http://localhost:3000/partners?section=wallet  # development only
     FINANCIAL_DEPOSIT_BANK_NAME=<bank-name>
     FINANCIAL_DEPOSIT_ACCOUNT_HOLDER=<account-holder>
     FINANCIAL_DEPOSIT_CARD_NUMBER=<optional-card-number>
@@ -36,7 +37,8 @@ All members of the replica set should be on independent hosts for host-level fau
 - The gateway uses an HMAC-derived, opaque token and stores only its SHA-256 hash.
 - Bank IBAN and account-holder details are encrypted with AES-256-GCM using FINANCIAL_DATA_ENCRYPTION_KEY; keep this key in a secret manager and back it up separately from the database.
 - The landing page is served by NestJS at /payment/test-gateway/:token. The page and its confirm/cancel API calls are same-origin with the backend; the frontend only initiates the deposit and redirects the browser to the backend URL.
-- Set PAYMENT_GATEWAY_BASE_URL to the public backend origin (for local development, http://localhost:3001). Keep WEB_BASE_URL as the public frontend origin for the return-to-wallet link.
+- Set PAYMENT_GATEWAY_BASE_URL to the public backend origin (for local development, http://localhost:3001). WEB_BASE_URL remains the public frontend origin for the landing-page brand link and fallback return URL.
+- In local development only, set the lowercase environment variable `callback_url` to the frontend wallet URL (for example, `http://localhost:3000/partners?section=wallet`). The test landing page uses it as the browser return destination after confirmation or cancellation and redirects after briefly showing the result. It is not a bank webhook or provider callback. If it is absent, the page falls back to WEB_BASE_URL plus `/partners?section=wallet`.
 - The landing page offers only test confirm and cancel actions. It does not collect card data, connect to a bank, or move real money. For a real provider, all payment-initiation and verification requests must be made server-to-server by the backend from its allowlisted static egress IP; the customer's browser must never call the provider API directly.
 - Test confirmation posts to the backend and creates journal entries labelled with testMode: true and the test_gateway_clearing account.
 - Do not use test-gateway journals as proof of actual bank settlement.
@@ -52,7 +54,7 @@ Every deposit or withdrawal snapshots the approved rate version and the resultin
 
 1. Deploy a MongoDB replica set and verify hello.setName is returned by the application's connection.
 2. Set MONGODB_MODE=replica and the replica-set URI.
-3. Set a random FINANCIAL_TEST_GATEWAY_SECRET of at least 32 characters, a 32-byte AES key encoded as 64 hex characters in FINANCIAL_DATA_ENCRYPTION_KEY, the public PAYMENT_GATEWAY_BASE_URL for the backend-hosted landing page, and the public WEB_BASE_URL for the return link.
+3. Set a random FINANCIAL_TEST_GATEWAY_SECRET of at least 32 characters, a 32-byte AES key encoded as 64 hex characters in FINANCIAL_DATA_ENCRYPTION_KEY, the public PAYMENT_GATEWAY_BASE_URL for the backend-hosted landing page, and the public WEB_BASE_URL for the landing-page brand link. In local development, set `callback_url` to the wallet return URL.
 4. Configure the receiving bank account values above; the customer sees these details before submitting a bank-transfer reference.
 5. Enable the test gateway only in a non-production environment.
 6. Sign in as an authorized management user.

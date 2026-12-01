@@ -9,12 +9,12 @@ import { deliverySlots } from './web-delivery';
 import { OrderSettlementService } from './order-settlement.service';
 
 class DriverScheduleDto {
-  @IsString() @Matches(/^\\d{4}-\\d{2}-\\d{2}$/) loadingDate!: string;
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) loadingDate!: string;
   @IsIn(deliverySlots.map(slot => slot.id)) loadingSlot!: string;
 }
 
 class DriverDeliveryCodeDto {
-  @IsString() @Matches(/^\\d{6}$/) confirmationCode!: string;
+  @IsString() @Matches(/^\d{6}$/) confirmationCode!: string;
 }
 
 @ApiTags('driver-orders')

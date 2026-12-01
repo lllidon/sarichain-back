@@ -103,8 +103,8 @@ export class OrderSettlementService {
       settledAt: now, createdAt: existing?.createdAt ?? now, schemaVersion: 1,
     };
     await this.db.collection<any>('orderSettlements').updateOne(
-      { _id: orderId, status: { $ne: 'settled' } },
-      { $setOnInsert: settlement },
+      { _id: orderId },
+      { $set: settlement },
       { upsert: true },
     );
     await this.db.collection<any>('orderMeta').updateOne({ _id: orderId, 'payment.settlementStatus': 'held' },

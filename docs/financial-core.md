@@ -51,7 +51,8 @@ Every deposit or withdrawal snapshots the approved rate version and the resultin
 7. Test a deposit using the test gateway, verify that it appears in the customer wallet and financial journal, and test cancellation and duplicate confirmation.
 8. Test a bank-transfer deposit, approve/reject it from the panel, and verify duplicate tracking codes are rejected.
 9. Test a withdrawal, rejection/release, approval, and manual settlement with a bank tracking code.
-10. Run a reconciliation of member balances, lots, legacy ledger and financial journal before enabling any real-money operations.
+10. Run the resumable legacy Karsha ledger backfill from the financial panel until it reports complete. This creates idempotent journal documents for historic ledger rows without changing customer balances.
+11. Run a reconciliation of member balances, lots, legacy ledger and financial journal before enabling any real-money operations.
 
 ## Important operational limits
 
@@ -60,4 +61,4 @@ Every deposit or withdrawal snapshots the approved rate version and the resultin
 - Withdrawal Karsa is reserved at request time. Rejection releases it; approval requires manual bank payout and a tracking code to settle.
 - The current implementation does not initiate a bank payout or verify a bank statement automatically.
 - The mock gateway is not a real payment gateway.
-- The legacy order and checkout payment workflows should be integrated and reconciled against this journal before this financial core is treated as the only accounting source.
+- The legacy order and checkout payment workflows should be integrated and reconciled against this journal before this financial core is treated as the only accounting source. The backfill preserves historical Karsha ledger movements; it does not retroactively convert historic order Toman payments into bank settlement evidence.

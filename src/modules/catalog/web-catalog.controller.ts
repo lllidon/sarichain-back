@@ -70,17 +70,18 @@ export class WebCatalogController {
       masterId: { $in: products.map(product => String(product._id)) }, kind: 'variant', isActive: true,
     }).select(productFields).sort({ _id: 1 }).lean();
     const offers = await producerOffers(this.products.db.db!, [...products, ...variants].map(product => String(product._id)));
-    function withOffers<T extends { _id: unknown }>(product: T) {
+    const mastersById = new Map(products.map(product => [String(product._id), product]));
+    function withOffers<T extends { _id: unknown }>(product: T, master?: { price?: { min?: number; max?: number } | null }) {
       const available = offers.get(String(product._id)) ?? [];
       const selected = available.find(offer => offer.stock >= 1) ?? available[0];
-      const producerPriceRange = configuredProducerPriceRange(product as T & { price?: { min?: number; max?: number } | null });
+      const producerPriceRange = configuredProducerPriceRange(product as T & { price?: { min?: number; max?: number } | null }, master);
       return { ...product, producerPriceRange, offers: available.map(({ sellerId, price, ...offer }) => ({ ...offer, price: customerFacingPrice(price) })), price: selected ? { min: customerFacingPrice(selected.price), max: customerFacingPrice(selected.price) } : null };
     }
     const grouped = new Map<string, ReturnType<typeof withOffers<(typeof variants)[number]>>[]>();
     for (const variant of variants) {
       const key = String(variant.masterId);
       const group = grouped.get(key) ?? [];
-      group.push(withOffers(variant));
+      group.push(withOffers(variant, mastersById.get(key) as { price?: { min?: number; max?: number } | null } | undefined));
       grouped.set(key, group);
     }
     return products.map(product => ({ ...withOffers(product), variants: grouped.get(String(product._id)) ?? [] }));

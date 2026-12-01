@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { ClientSession, Connection, Types } from 'mongoose';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 const KARSA_SCALE = 100_000_000n;
 const MAX_TOMAN = 10_000_000_000_000;
@@ -89,6 +89,11 @@ export class FinancialCoreService implements OnModuleInit {
 
   private karsaNumber(atoms: bigint) { return Number(atoms) / Number(KARSA_SCALE); }
   private hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
+  private paymentToken(depositId: string, idempotencyKey: string) {
+    const secret = process.env.FINANCIAL_TEST_GATEWAY_SECRET || process.env.JWT_SECRET || '';
+    if (secret.length < 32) throw new ServiceUnavailableException('کلید امن درگاه آزمایشی باید حداقل ۳۲ نویسه باشد.');
+    return createHmac('sha256', secret).update('test-gateway:' + depositId + ':' + idempotencyKey).digest('hex');
+  }
 
   private async currentRate() {
     const active = await this.rates.findOne({ status: 'active' }, { sort: { effectiveFrom: -1 } });
@@ -223,7 +228,14 @@ export class FinancialCoreService implements OnModuleInit {
     let token: string | undefined;
     await this.inTransaction(async session => {
       const existing = await this.deposits.findOne({ idempotencyKey }, { session });
-      if (existing) return;
+      if (existing) {
+        if (existing.method === 'test_gateway' && existing.status === 'pending') {
+          token = this.paymentToken(existing._id.toString(), idempotencyKey);
+          const base = (process.env.WEB_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\\/$/, '');
+          paymentUrl = base + '/payment/test-gateway/' + token;
+        }
+        return;
+      }
       await this.ensureWallet(session, memberObjectId);
       const now = new Date();
       const request = {
@@ -243,7 +255,7 @@ export class FinancialCoreService implements OnModuleInit {
       }
       await this.deposits.insertOne(request, { session });
       if (method === 'test_gateway') {
-        token = randomBytes(32).toString('hex');
+        token = this.paymentToken(id.toString(), idempotencyKey);
         const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
         await this.payments.insertOne({
           _id: new Types.ObjectId(), depositId: id, memberId: memberObjectId,
@@ -257,12 +269,6 @@ export class FinancialCoreService implements OnModuleInit {
     });
     const deposit = await this.deposits.findOne({ idempotencyKey });
     if (!deposit) throw new ConflictException('درخواست شارژ ثبت نشد.');
-    if (deposit.method === 'test_gateway' && !paymentUrl) {
-      const payment = await this.payments.findOne({ depositId: deposit._id });
-      // Idempotent retry: never expose a previously stored token. The client must use the original redirect URL.
-      if (!payment) throw new ConflictException('درگاه آزمایشی برای درخواست ایجاد نشد.');
-      throw new ConflictException('این درخواست قبلاً ایجاد شده است؛ از صفحه پرداخت قبلی استفاده کنید.');
-    }
     return { deposit, paymentUrl };
   }
 

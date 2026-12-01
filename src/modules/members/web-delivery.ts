@@ -135,7 +135,7 @@ export async function quoteBasketDelivery(
       }
       const location = offer.pickupLocation;
       const key = String(location.id ?? [location.latitude, location.longitude].join(':'));
-      pickupLocations.set(key, { label: [location.title ?? offer.name ?? 'محل تولیدکننده', offer.city, offer.province].filter(Boolean).join(' · '),
+      pickupLocations.set(key, { label: [location.title ?? offer.name ?? 'محل تولیدکننده', location.city ?? offer.city, location.province].filter(Boolean).join(' · '),
         latitude: Number(location.latitude), longitude: Number(location.longitude) });
     }
     return [selfPickupDeliveryOption(now, [...pickupLocations.values()])];
@@ -212,7 +212,7 @@ export async function quoteBasketDelivery(
     const key = location.id + ':' + temperatureBand;
     const current = groups.get(key) ?? {
       point: { latitude: location.latitude!, longitude: location.longitude! },
-      label: [location.title || offer.name, offer.city, offer.province].filter(Boolean).join(' · '), weightKg: 0, volumeM3: 0, refrigerated: false, fragile: false, temperatureBand,
+      label: [location.title || offer.name, location.city ?? offer.city, location.province].filter(Boolean).join(' · '), weightKg: 0, volumeM3: 0, refrigerated: false, fragile: false, temperatureBand,
     };
     current.weightKg += weightKg;
     current.volumeM3 += volumeM3;

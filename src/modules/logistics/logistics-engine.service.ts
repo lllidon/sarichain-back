@@ -276,7 +276,7 @@ export class LogisticsEngineService implements OnModuleInit {
       const key = String(location.id);
       if (!pickups.has(key)) pickups.set(key, {
         latitude: Number(location.latitude), longitude: Number(location.longitude),
-        label: String(location.title ?? product?.name ?? 'محل بارگیری'), province: location.province, city: location.city,
+        label: [location.title ?? product?.name ?? 'محل بارگیری', location.city, location.province].filter(Boolean).join(' · '), province: location.province, city: location.city,
       });
     }
     const destination = order.delivery?.destination ?? order.delivery?.addressSnapshot;

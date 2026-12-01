@@ -48,8 +48,9 @@ export class LocationsService {
       })));
     }
 
-    const cityCoordinates = (cities as Array<{ code: string; latitude?: number; longitude?: number }>).filter(
-      row => typeof row.latitude === 'number' && typeof row.longitude === 'number',
+    const cityCoordinates = (cities as Array<{ code: string; latitude?: number | null; longitude?: number | null }>).filter(
+      (row): row is { code: string; latitude: number; longitude: number } =>
+        typeof row.latitude === 'number' && typeof row.longitude === 'number',
     );
     for (let offset = 0; offset < cityCoordinates.length; offset += 500) {
       await this.cities.bulkWrite(cityCoordinates.slice(offset, offset + 500).map(row => ({

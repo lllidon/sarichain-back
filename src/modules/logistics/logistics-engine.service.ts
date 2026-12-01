@@ -526,8 +526,11 @@ export class LogisticsEngineService implements OnModuleInit {
           item.destinationProvince !== selected[0].destinationProvince)) return false;
     }
     const orderIds = selected.map(item => item.orderId).sort();
-    const batchKey = createHash('sha256').update(orderIds.join(':') + ':v' + policy.version).digest('hex');
-    if (await this.shipments.findOne({ batchKey })) return false;
+    const batchBaseKey = createHash('sha256').update(orderIds.join(':') + ':v' + policy.version).digest('hex');
+    const previousAttempt = await this.shipments.find({ batchBaseKey }).sort({ attempt: -1 }).limit(1).next();
+    if (previousAttempt && ['offered', 'accepting', 'assigned'].includes(previousAttempt.status)) return false;
+    const attempt = Number(previousAttempt?.attempt ?? 0) + 1;
+    const batchKey = createHash('sha256').update(batchBaseKey + ':attempt:' + attempt).digest('hex');
     const totalFee = roundKar(selected.reduce((sum, item) => sum + item.deliveryFeeKar, 0));
     const driverCost = roundKar(totalFee * policy.aggregation.driverCostRatio);
     const savings = roundKar(totalFee - driverCost);
@@ -549,7 +552,7 @@ export class LogisticsEngineService implements OnModuleInit {
     const now = new Date();
     const shipmentId = new Types.ObjectId();
     const document = {
-      _id: shipmentId, batchKey, status: 'offered', orderIds,
+      _id: shipmentId, batchKey, batchBaseKey, attempt, status: 'offered', orderIds,
       orderAllocations: allocations, orderWeights,
       totalWeightKg, totalVolumeM3, totalBillableWeightKg,
       pickups: [...pickupMap.values()], destinations: [...destinationMap.values()],

@@ -6,7 +6,7 @@ import { Brand } from '../brands/schemas/brand.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { Product } from '../products/schemas/product.schema';
 import { CatalogQueryDto } from './catalog-query.dto';
-import { producerOffers } from './producer-offers';
+import { customerFacingPrice, producerOffers } from './producer-offers';
 
 const fields = 'name slug imageUrl thumbnailUrl shortDescription description';
 const productFields = fields + ' sku kind categoryId brandId masterId basePrice price saleUnit saleUnits gallery maxOrderQuantity priceAdjustment options physical';
@@ -73,7 +73,7 @@ export class WebCatalogController {
     function withOffers<T extends { _id: unknown }>(product: T) {
       const available = offers.get(String(product._id)) ?? [];
       const selected = available.find(offer => offer.stock >= 1) ?? available[0];
-      return { ...product, offers: available.map(({ sellerId, ...offer }) => offer), price: selected ? { min: selected.price, max: selected.price } : null };
+      return { ...product, offers: available.map(({ sellerId, price, ...offer }) => ({ ...offer, price: customerFacingPrice(price) })), price: selected ? { min: customerFacingPrice(selected.price), max: customerFacingPrice(selected.price) } : null };
     }
     const grouped = new Map<string, ReturnType<typeof withOffers<(typeof variants)[number]>>[]>();
     for (const variant of variants) {

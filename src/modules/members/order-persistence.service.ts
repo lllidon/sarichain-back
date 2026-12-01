@@ -238,6 +238,7 @@ export class OrderPersistenceService {
           delete customerDelivery.confirmationCodeHash;
           delete customerDelivery.confirmationAttempts;
           delete customerDelivery.lastConfirmationAttemptAt;
+          if (order.status !== 'in_transit') delete customerDelivery.confirmationCode;
         }
         return {
           ...customerOrder, delivery: customerDelivery, total: order.total / 1_000_000,
@@ -290,6 +291,7 @@ export class OrderPersistenceService {
     const customerDelivery = delivery ? (({
       driverId, confirmationCodeHash, confirmationAttempts, lastConfirmationAttemptAt, ...safeDelivery
     }) => safeDelivery)(delivery) : delivery;
+    if (customerDelivery && order.status !== 'in_transit') delete customerDelivery.confirmationCode;
     const asMoney = (range: any) => range ? { min: range.min / 1_000_000, max: range.max / 1_000_000 } : undefined;
     const customerMeta = meta ? {
       ...meta,

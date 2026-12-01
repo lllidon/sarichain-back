@@ -6,6 +6,7 @@ import { Transform, Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsMongoId, IsNumber, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 import { Connection, Types, isObjectIdOrHexString, mongo } from 'mongoose';
 import { CatalogQueryDto } from '../catalog/catalog-query.dto';
+import { configuredProducerPriceRange } from '../catalog/producer-offers';
 import { maxUploadImageBytes, prepareUploadedImage } from '../catalog/image-processing';
 import { LocationsService } from '../locations/locations.service';
 import { MarketplaceAccounts } from './marketplace-account.service';
@@ -196,6 +197,28 @@ export class WebWorkspaceController {
     }
     const seen = new Set<string>();
     const results: Array<{ id: string; success: boolean; message?: string }> = [];
+    const requestedIds = input.rows
+      .map(row => typeof row.id === 'string' && isObjectIdOrHexString(row.id) ? new Types.ObjectId(row.id) : null)
+      .filter((id): id is Types.ObjectId => id !== null);
+    const ownedOffers = await this.entries.find({
+      _id: { $in: requestedIds }, section: Section.Products, memberId: member._id,
+    }, { projection: { 'offer.productId': 1 } }).toArray();
+    const offersById = new Map(ownedOffers.map(offer => [String(offer._id), offer]));
+    const productIds = [...new Set(ownedOffers.map(offer => String(offer.offer?.productId ?? '')).filter(id => isObjectIdOrHexString(id)))]
+      .map(id => new Types.ObjectId(id));
+    const products = this.connection.db!.collection('products');
+    const productRows = productIds.length ? await products.find({
+      _id: { $in: productIds }, isActive: true, kind: { $in: ['master', 'variant'] },
+    }, { projection: { kind: 1, masterId: 1, price: 1 } }).toArray() : [];
+    const masterIds = [...new Set(productRows.filter(product => product.kind === 'variant' && product.masterId)
+      .map(product => String(product.masterId)))].map(id => new Types.ObjectId(id));
+    const masterRows = masterIds.length ? await products.find({ _id: { $in: masterIds }, kind: 'master' },
+      { projection: { price: 1 } }).toArray() : [];
+    const mastersById = new Map(masterRows.map(master => [String(master._id), master]));
+    const priceRanges = new Map(productRows.map(product => [
+      String(product._id),
+      configuredProducerPriceRange(product as any, product.masterId ? mastersById.get(String(product.masterId)) as any : undefined),
+    ]));
     for (const row of input.rows) {
       const id = typeof row.id === 'string' && isObjectIdOrHexString(row.id) ? new Types.ObjectId(row.id) : null;
       if (!id || seen.has(String(id))) {
@@ -208,6 +231,21 @@ export class WebWorkspaceController {
         results.push({ id: String(id), success: false, message: 'قیمت یا موجودی معتبر نیست.' });
         continue;
       }
+      const existingOffer = offersById.get(String(id));
+      if (!existingOffer) {
+        results.push({ id: String(id), success: false, message: 'پیشنهاد فروش متعلق به این حساب نیست یا وجود ندارد.' });
+        continue;
+      }
+      const productId = String(existingOffer.offer?.productId ?? '');
+      const range = priceRanges.get(productId);
+      if (!range) {
+        results.push({ id: String(id), success: false, message: 'مدیریت هنوز محدوده حداقل و حداکثر قیمت این محصول را تعیین نکرده است.' });
+        continue;
+      }
+      if (row.price < range.min || row.price > range.max) {
+        results.push({ id: String(id), success: false, message: `قیمت باید بین ${range.min} و ${range.max} کارسا باشد.` });
+        continue;
+      }
       const updated = await this.entries.updateOne(
         { _id: id, section: Section.Products, memberId: member._id,
           $expr: { $gte: [{ $literal: row.stock }, { $ifNull: ['$offer.reservedStock', 0] }] } },
@@ -216,7 +254,7 @@ export class WebWorkspaceController {
       if (updated.matchedCount) {
         await this.connection.db!.collection<any>('inventoryMovements').insertOne({
           _id: 'seller-stock-import:' + String(id) + ':' + new Types.ObjectId().toString(),
-          productId: String((await this.entries.findOne({ _id: id }, { projection: { 'offer.productId': 1 } }))?.offer?.productId ?? ''),
+          productId,
           sellerId: String(member._id), offerId: String(id), quantity: row.stock,
           stockAfter: row.stock, movementType: 'seller_stock_imported',
           actor: { id: member._id, type: 'member' }, occurredAt: new Date(), schemaVersion: 2,
@@ -257,7 +295,7 @@ export class WebWorkspaceController {
     }, { projection: { title: 1 } }) : null;
     if (input.locationId && !location) throw new BadRequestException('موقعیت انتخاب‌شده معتبر نیست.');
     const products = this.connection.db!.collection('products');
-    const fields = { name: 1, kind: 1, masterId: 1, categoryId: 1, saleUnit: 1, sku: 1, description: 1 };
+    const fields = { name: 1, kind: 1, masterId: 1, categoryId: 1, saleUnit: 1, sku: 1, description: 1, price: 1 };
     const productId = new Types.ObjectId(input.productId);
     const product = await products.findOne({ _id: productId, isActive: true, kind: { $in: ['master', 'variant'] } },
       { projection: fields });
@@ -268,6 +306,11 @@ export class WebWorkspaceController {
       ? await products.findOne({ _id: product.masterId, kind: 'master', isActive: true }, { projection: fields })
       : null;
     if (product.kind === 'variant' && !parent) throw new BadRequestException('محصول اصلی فعال نیست.');
+    const priceRange = configuredProducerPriceRange(product as any, parent as any);
+    if (!priceRange) throw new BadRequestException('مدیریت هنوز محدوده حداقل و حداکثر قیمت این محصول را تعیین نکرده است.');
+    if (input.price < priceRange.min || input.price > priceRange.max) {
+      throw new BadRequestException(`قیمت عرضه باید بین ${priceRange.min} و ${priceRange.max} کارسا باشد.`);
+    }
     const unit = product.saleUnit || parent?.saleUnit
       || (parent ?? product).description?.match(/هر (لیتر|کیلوگرم)/)?.[1] || 'واحد';
     const { insertedId } = await this.entries.insertOne({

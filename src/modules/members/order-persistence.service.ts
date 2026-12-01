@@ -231,9 +231,16 @@ export class OrderPersistenceService {
     const current = Object.entries(counts).reduce((sum, [key, value]) => sum + (terminal.has(key) ? 0 : value), 0);
     return {
       items: headers.map(order => {
-        const { producerSubtotal, ...customerOrder } = order;
+        const { producerSubtotal, delivery, ...customerOrder } = order;
+        const customerDelivery = delivery ? { ...delivery } : delivery;
+        if (customerDelivery) {
+          delete customerDelivery.driverId;
+          delete customerDelivery.confirmationCodeHash;
+          delete customerDelivery.confirmationAttempts;
+          delete customerDelivery.lastConfirmationAttemptAt;
+        }
         return {
-          ...customerOrder, total: order.total / 1_000_000,
+          ...customerOrder, delivery: customerDelivery, total: order.total / 1_000_000,
           subtotal: { min: order.subtotal.min / 1_000_000, max: order.subtotal.max / 1_000_000 },
           price: { min: order.price.min / 1_000_000, max: order.price.max / 1_000_000 },
           items: byOrder.get(String(order._id)) ?? [],

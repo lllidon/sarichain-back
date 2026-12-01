@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { producerOffers } from '../catalog/producer-offers';
+import { customerFacingPrice, producerOffers } from '../catalog/producer-offers';
 import { Product } from '../products/schemas/product.schema';
 import { CartSelection } from './cart.dto';
 
@@ -52,7 +52,7 @@ export class CartCatalog {
         sellerName: offer?.name,
         name: product?.name ?? line.name ?? 'محصول ناموجود',
         unitName: pack?.name ?? offer?.unit ?? line.unitName ?? 'واحد',
-        price: active && offer ? Math.round(offer.price * 1_000_000) * amount / 1_000_000 : null,
+        price: active && offer ? Math.round(customerFacingPrice(offer.price) * 1_000_000) * amount / 1_000_000 : null,
         amount, stock: active ? offer?.stock ?? 0 : 0, family: parent ? String(parent._id) : line.productId,
         skuLimit: product?.maxOrderQuantity ?? Number.MAX_SAFE_INTEGER,
         familyLimit: (parent ?? product)?.maxOrderQuantity ?? Number.MAX_SAFE_INTEGER,

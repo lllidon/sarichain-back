@@ -249,7 +249,10 @@ export class StoreOrdersController {
       if (meta?.payment?.settlementStatus === 'settled') {
         throw new ConflictException('سفارش تسویه‌شده قابل لغو نیست؛ فرایند مرجوعی و سند اصلاحی لازم است.');
       }
-      if (meta?.payment?.status === 'paid' && meta.payment.settlementStatus === 'held') {
+      if (meta?.payment?.status === 'paid' && meta.payment.settlementStatus === 'held' && !meta.payment.escrowAccountCode) {
+        throw new ConflictException('حساب واسط سفارش برای بازپرداخت مشخص نیست؛ لغو خودکار متوقف شد.');
+      }
+      if (meta?.payment?.status === 'paid' && meta.payment.settlementStatus === 'held' && meta.payment.escrowAccountCode) {
         await this.karsha.credit(String(order.memberId), fromMinor(order.total), {
           kind: 'purchase_refund', reason: 'بازگشت اعتبار سفارش لغوشده ' + order.orderNumber,
           idempotencyKey: 'order-refund:cancelled:' + id,

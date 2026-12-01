@@ -6,7 +6,7 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import type { AccessRequest } from '../auth/access';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { FinancialCoreService } from './financial-core.service';
-import { renderTestGatewayPage } from './test-gateway-page';
+import { renderGatewayReturnPage, renderTestGatewayPage } from './test-gateway-page';
 
 @ApiTags('financial-core')
 @Controller('web/karsha')
@@ -190,6 +190,15 @@ export class AdminFinancialController {
 
 @Controller('payment')
 export class TestGatewayPageController {
+  @Get('landing-gateway')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  @Header('Cache-Control', 'private, no-store, no-cache, must-revalidate')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Header('X-Content-Type-Options', 'nosniff')
+  renderReturn() {
+    return renderGatewayReturnPage();
+  }
+
   @Get('test-gateway/:token')
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'private, no-store, no-cache, must-revalidate')

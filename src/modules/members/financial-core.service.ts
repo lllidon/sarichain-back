@@ -43,6 +43,7 @@ export class FinancialCoreService implements OnModuleInit {
       this.withdrawals.createIndex({ memberId: 1, createdAt: -1 }),
       this.withdrawals.createIndex({ idempotencyKey: 1 }, { unique: true }),
       this.payments.createIndex({ tokenHash: 1 }, { unique: true }),
+      this.deposits.createIndex({ 'bankTransfer.trackingCode': 1 }, { unique: true, partialFilterExpression: { 'bankTransfer.trackingCode': { $type: 'string' } }, name: 'uniq_bank_transfer_tracking_code' }),
       this.payments.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.rates.createIndex({ status: 1, effectiveFrom: -1 }),
       this.audit.createIndex({ createdAt: -1, actorId: 1 }),
@@ -219,8 +220,11 @@ export class FinancialCoreService implements OnModuleInit {
     const method = input.method as DepositMethod;
     if (!['test_gateway', 'bank_transfer'].includes(method)) throw new BadRequestException('روش شارژ معتبر نیست.');
     if (!idempotencyKey || idempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
+    if (method === 'test_gateway' && process.env.FINANCIAL_TEST_GATEWAY_ENABLED !== 'true') throw new ServiceUnavailableException('درگاه آزمایشی هنوز توسط مدیر سامانه فعال نشده است.');
     const rate = await this.currentRate();
-    const atoms = (BigInt(amountToman) * KARSA_SCALE) / BigInt(Math.round(Number(rate.rateTomanPerKarsha)));
+    const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
+    if (rateMinor <= 0n) throw new ConflictException('نرخ کارسا معتبر نیست.');
+    const atoms = (BigInt(amountToman) * KARSA_SCALE * 100n) / rateMinor;
     if (atoms <= 0n) throw new BadRequestException('مبلغ شارژ برای نرخ فعلی کافی نیست.');
     const id = new Types.ObjectId();
     const memberObjectId = new Types.ObjectId(memberId);
@@ -273,6 +277,7 @@ export class FinancialCoreService implements OnModuleInit {
   }
 
   async getTestPayment(token: string) {
+    if (process.env.FINANCIAL_TEST_GATEWAY_ENABLED !== 'true') throw new ServiceUnavailableException('درگاه آزمایشی غیرفعال است.');
     if (!/^[a-f0-9]{64}$/i.test(token)) throw new NotFoundException('نشانی پرداخت معتبر نیست.');
     const payment = await this.payments.findOne({ tokenHash: this.hash(token) });
     if (!payment) throw new NotFoundException('درخواست پرداخت پیدا نشد.');
@@ -288,6 +293,7 @@ export class FinancialCoreService implements OnModuleInit {
   }
 
   async resolveTestPayment(token: string, action: 'confirm' | 'cancel') {
+    if (process.env.FINANCIAL_TEST_GATEWAY_ENABLED !== 'true') throw new ServiceUnavailableException('درگاه آزمایشی غیرفعال است.');
     if (!/^[a-f0-9]{64}$/i.test(token)) throw new NotFoundException('نشانی پرداخت معتبر نیست.');
     const tokenHash = this.hash(token);
     return this.inTransaction(async session => {
@@ -335,7 +341,8 @@ export class FinancialCoreService implements OnModuleInit {
     const atoms = this.toKarsaAtoms(input.amountKarsa);
     if (!idempotencyKey || idempotencyKey.length > 180) throw new BadRequestException('شناسه یکتای درخواست معتبر نیست.');
     const rate = await this.currentRate();
-    const amountToman = Number((atoms * BigInt(Math.round(Number(rate.rateTomanPerKarsha)))) / KARSA_SCALE);
+    const rateMinor = BigInt(Math.round(Number(rate.rateTomanPerKarsha) * 100));
+    const amountToman = Number((atoms * rateMinor) / (KARSA_SCALE * 100n));
     if (!Number.isSafeInteger(amountToman) || amountToman <= 0) throw new BadRequestException('معادل تومانی معتبر نیست.');
     if (typeof input.iban !== 'string' || !/^IR[0-9]{24}$/i.test(input.iban.replace(/\s/g, ''))) {
       throw new BadRequestException('شماره شبای معتبر حساب مقصد الزامی است.');
@@ -346,7 +353,7 @@ export class FinancialCoreService implements OnModuleInit {
       const existing = await this.withdrawals.findOne({ idempotencyKey }, { session });
       if (existing) return;
       const member = await this.ensureWallet(session, memberObjectId);
-      const available = this.toKarsaAtoms(member.karshaBalance || 0);
+      const available = BigInt(Math.max(0, Math.round(Number(member.karshaBalance || 0) * Number(KARSA_SCALE)));
       if (available < atoms) throw new BadRequestException('موجودی آزاد کارسا کافی نیست.');
       const amount = this.karsaNumber(atoms);
       const lots = await this.lots.find({ memberId: memberObjectId, remainingAmount: { $gt: 0 } }, { session }).sort({ createdAt: 1, _id: 1 }).toArray();
@@ -524,7 +531,7 @@ export class FinancialCoreService implements OnModuleInit {
     }
     const suggestedRate = Math.round(baseRate * (1 + adjustmentPercent / 100) * 100) / 100;
     const manualRate = input.rateTomanPerKarsha === undefined ? suggestedRate : Number(input.rateTomanPerKarsha);
-    if (!Number.isFinite(manualRate) || manualRate <= 0 || manualRate > 1_000_000_000_000) {
+    if (!Number.isFinite(manualRate) || manualRate <= 0 || manualRate > 1_000_000_000_000 || Math.round(manualRate * 100) !== manualRate * 100) {
       throw new BadRequestException('نرخ پیشنهادی معتبر نیست.');
     }
     const record = {

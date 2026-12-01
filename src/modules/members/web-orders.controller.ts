@@ -205,7 +205,7 @@ export class WebOrdersController {
           city: savedAddress.city, postalCode: savedAddress.postalCode,
           latitude: savedAddress.latitude, longitude: savedAddress.longitude,
         } }),
-        destination: savedAddress ? { latitude: savedAddress.latitude!, longitude: savedAddress.longitude! } : input.delivery.destination,
+        destination: savedAddress ? { latitude: savedAddress.latitude!, longitude: savedAddress.longitude!, city: savedAddress.city, province: savedAddress.province } : input.delivery.destination,
         quotedFee: input.delivery.quotedFee,
         quotedRouteMode: input.delivery.quotedRouteMode, quotedDistanceKm: input.delivery.quotedDistanceKm,
       };

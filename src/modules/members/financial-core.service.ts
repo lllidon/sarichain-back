@@ -98,12 +98,7 @@ export class FinancialCoreService implements OnModuleInit {
   private async currentRate() {
     const active = await this.rates.findOne({ status: 'active' }, { sort: { effectiveFrom: -1 } });
     if (active && Number(active.rateTomanPerKarsha) > 0) return active;
-    const legacy = await this.col('karsha_policy').findOne({ _id: 'default' });
-    const rate = Number(legacy?.rateTomanPerKarsha);
-    if (Number.isFinite(rate) && rate > 0) {
-      return { _id: 'legacy-policy', rateTomanPerKarsha: rate, currency: 'TOMAN', status: 'active', source: 'legacy_policy' };
-    }
-    throw new ConflictException('نرخ معتبر کارسا هنوز توسط مدیریت منتشر نشده است.');
+    throw new ConflictException('نرخ معتبر و تأییدشده کارسا هنوز توسط مدیریت منتشر نشده است.');
   }
 
   private makeEntries(entries: Entry[]) {
@@ -373,9 +368,10 @@ export class FinancialCoreService implements OnModuleInit {
       }
       if (remaining > 0.00000001) throw new ConflictException('سهمیه‌های کارسا با موجودی کیف پول تطابق ندارد.');
       const balanceAfter = Number((Number(member.karshaBalance || 0) - amount).toFixed(8));
-      await this.members.updateOne({ _id: memberObjectId, karshaBalance: { $gte: amount } }, {
+      const debited = await this.members.updateOne({ _id: memberObjectId, karshaBalance: { $gte: amount } }, {
         $inc: { karshaBalance: -amount }, $set: { updatedAt: new Date() },
       }, { session });
+      if (!debited.modifiedCount) throw new ConflictException('موجودی کیف پول هم‌زمان تغییر کرده است؛ دوباره تلاش کنید.');
       await this.wallets.updateOne({ memberId: memberObjectId }, { $inc: { reservedKarsa: amount }, $set: { updatedAt: new Date() } }, { session });
       await this.withdrawals.insertOne({
         _id: id, memberId: memberObjectId, status: 'pending', amountKarsa: amount,

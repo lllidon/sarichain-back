@@ -5,6 +5,16 @@ export function customerFacingPrice(producerPrice: number) {
   return Math.round(producerPrice * (1 + CUSTOMER_PRICE_MARKUP_RATE) * 1_000_000) / 1_000_000;
 }
 
+export interface ProducerPriceRange { min: number; max: number }
+type PriceRangeSource = { price?: { min?: number; max?: number } | null } | null | undefined;
+
+export function configuredProducerPriceRange(product: PriceRangeSource, master?: PriceRangeSource): ProducerPriceRange | null {
+  const range = product?.price ?? master?.price;
+  if (!range || typeof range.min !== 'number' || typeof range.max !== 'number' ||
+      !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min < 0 || range.max < range.min) return null;
+  return { min: range.min, max: range.max };
+}
+
 interface OfferEntry {
   memberId: Types.ObjectId;
   offer: { productId: Types.ObjectId; price: number; stock: number; reservedStock?: number; unit: string; harvestDate?: string; locationId?: Types.ObjectId };

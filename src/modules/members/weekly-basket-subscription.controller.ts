@@ -32,6 +32,17 @@ class WeeklySubscriptionDto implements WeeklySubscriptionInput {
   deliverySlot!: 'morning' | 'afternoon' | 'evening';
 }
 
+
+class WeeklyOccurrenceScheduleDto {
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  deliveryDate!: string;
+
+  @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  deliveryTime!: string;
+}
+
 @ApiTags('weekly-basket-subscription')
 @ApiBearerAuth()
 @Controller('web/weekly-basket/subscription')
@@ -105,6 +116,12 @@ export class OrganizationWeeklyBasketsController {
   @Get('occurrences')
   occurrences(@Query() query: Record<string, unknown>) {
     return this.subscriptions.adminOccurrences(query);
+  }
+
+
+  @Patch('occurrences/:id/schedule')
+  rescheduleOccurrence(@Param('id') id: string, @Body() input: WeeklyOccurrenceScheduleDto) {
+    return this.subscriptions.adminRescheduleOccurrence(id, input.deliveryDate, input.deliveryTime);
   }
 
   @Get('aggregation')

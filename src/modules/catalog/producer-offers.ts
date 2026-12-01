@@ -35,6 +35,7 @@ interface Producer {
   fullName: string;
   organization?: string;
   city?: string;
+  province?: string;
 }
 
 export async function producerOffers(db: NonNullable<Connection['db']>, productIds: string[]) {
@@ -52,7 +53,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
 
   const members = await db.collection<Producer>('members').find({
     _id: { $in: rows.map(row => row.memberId) }, isActive: { $ne: false }, producerType: { $type: 'string', $ne: '' },
-  }, { projection: { fullName: 1, organization: 1, city: 1 } }).toArray();
+  }, { projection: { fullName: 1, organization: 1, city: 1, province: 1 } }).toArray();
   const producers = new Map(members.map(member => [String(member._id), member]));
   const grouped = new Map<string, PublicOffer[]>();
   const seen = new Set<string>();
@@ -71,7 +72,8 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       ...(row.offer.locationId && locations.has(String(row.offer.locationId)) && {
         pickupLocation: (() => {
           const location = locations.get(String(row.offer.locationId))!;
-          return { id: String(location._id), title: location.title, latitude: location.location?.latitude, longitude: location.location?.longitude };
+          return { id: String(location._id), title: location.title, latitude: location.location?.latitude, longitude: location.location?.longitude,
+            city: producer.city, province: producer.province };
         })(),
       }),
     });
@@ -92,5 +94,5 @@ interface PublicOffer {
   reservedStock: number;
   unit: string;
   harvestDate?: string;
-  pickupLocation?: { id: string; title?: string; latitude?: number; longitude?: number };
+  pickupLocation?: { id: string; title?: string; latitude?: number; longitude?: number; city?: string; province?: string };
 }

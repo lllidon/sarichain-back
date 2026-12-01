@@ -27,11 +27,25 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
   private get ledger() { return this.db.collection<any>('karsha_ledger'); }
   private get policies() { return this.db.collection<any>('karsha_policy'); }
 
+  private async ensureJournalEntries(journal: any, session?: ClientSession) {
+    const entries = Array.isArray(journal?.entries) ? journal.entries : [];
+    if (!entries.length) return;
+    const journalEntries = this.db.collection<any>('financial_entries');
+    const count = await journalEntries.countDocuments({ journalId: journal._id }, { session });
+    if (count === entries.length) return;
+    await journalEntries.deleteMany({ journalId: journal._id }, { session });
+    await journalEntries.insertMany(entries, { session, ordered: true });
+  }
+
   private async postFinancialJournal(session: ClientSession | undefined, memberId: Types.ObjectId, amount: number, direction: 'credit' | 'debit', key: string, reason: string, type: string, counterAccountCode?: string) {
     const journals = this.db.collection<any>('financial_journals');
     const journalEntries = this.db.collection<any>('financial_entries');
     const idempotencyKey = 'legacy-karsha:' + key;
-    if (await journals.findOne({ idempotencyKey }, { session })) return;
+    const existing = await journals.findOne({ idempotencyKey }, { session });
+    if (existing) {
+      await this.ensureJournalEntries(existing, session);
+      return;
+    }
     const atoms = BigInt(Math.round(amount * PRECISION));
     const wallet = 'member_wallet:' + memberId.toString();
     const counter = counterAccountCode || (direction === 'credit' ? 'karsa_issuance_control' : 'karsa_redemption_control');
@@ -209,7 +223,10 @@ export class KarshaLedgerService implements OnModuleInit, OnModuleDestroy {
     try {
       return await this.inTransaction(async session => {
         const existing = await journals.findOne({ idempotencyKey }, { session });
-        if (existing) return { duplicate: true, journalId: existing._id };
+        if (existing) {
+          await this.ensureJournalEntries(existing, session);
+          return { duplicate: true, journalId: existing._id };
+        }
         const atoms = BigInt(Math.round(amount * PRECISION));
         const now = new Date();
         const journalId = new Types.ObjectId();

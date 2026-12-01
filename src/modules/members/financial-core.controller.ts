@@ -143,6 +143,12 @@ export class AdminFinancialController {
     return this.financial.settleWithdrawal(id, request.userId, String(body.trackingCode || ''));
   }
 
+  @Post('migrations/legacy-karsha/run')
+  backfillLegacyKarsha(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.financial.backfillLegacyLedger(request.userId);
+  }
+
   @Get('reconciliation')
   reconciliation(@Req() request: AccessRequest) {
     this.authorize(request);

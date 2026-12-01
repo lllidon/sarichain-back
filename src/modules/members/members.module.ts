@@ -28,14 +28,16 @@ import { MarketplaceKarshaController } from './marketplace-karsha.controller';
 import { InventoryController } from './inventory.controller';
 import { SellerFulfillmentController } from './seller-fulfillment.controller';
 import { SellerFulfillmentService } from './seller-fulfillment.service';
+import { MarketplaceDriverOrdersController } from './marketplace-driver-orders.controller';
+import { OrderSettlementService } from './order-settlement.service';
 import { KarshaLedgerService } from './karsha-ledger.service';
 import { FinancialCoreService } from './financial-core.service';
 import { WebFinancialController, AdminFinancialController, TestGatewayPageController } from './financial-core.controller';
 
 @Module({
   imports: [CartModule, ProductsModule, AuthModule, OrganizationModule, LocationsModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]), MongooseModule.forFeature(memberModels)],
-  controllers: [WebFinancialController, AdminFinancialController, TestGatewayPageController, MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
-  providers: [FinancialCoreService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, WeeklyBasketSubscriptionService],
+  controllers: [WebFinancialController, AdminFinancialController, TestGatewayPageController, MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, MarketplaceDriverOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
+  providers: [FinancialCoreService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, OrderSettlementService, WeeklyBasketSubscriptionService],
   exports: [MarketplaceAccounts],
 })
 export class MembersModule {}

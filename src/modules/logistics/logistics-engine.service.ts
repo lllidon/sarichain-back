@@ -129,6 +129,7 @@ export class LogisticsEngineService implements OnModuleInit {
   async ensureIndexes() {
     await Promise.all([
       this.shipments.createIndex({ batchKey: 1 }, { unique: true, name: 'uq_logistics_shipment_batch' }),
+      this.shipments.createIndex({ batchBaseKey: 1, attempt: -1 }, { name: 'ix_logistics_shipments_batch_attempt' }),
       this.shipments.createIndex({ status: 1, createdAt: -1 }, { name: 'ix_logistics_shipments_status_created' }),
       this.shipments.createIndex({ assignedDriverId: 1, status: 1 }, { name: 'ix_logistics_shipments_driver_status' }),
       this.shipments.createIndex({ orderIds: 1, status: 1 }, { name: 'ix_logistics_shipments_orders' }),

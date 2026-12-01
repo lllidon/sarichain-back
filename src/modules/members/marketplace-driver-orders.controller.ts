@@ -141,6 +141,10 @@ export class MarketplaceDriverOrdersController {
   ) {
     const driver = await this.requireDriver(authorization);
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
+    const parsedLoadingDate = new Date(input.loadingDate + 'T00:00:00Z');
+    if (Number.isNaN(parsedLoadingDate.getTime()) || parsedLoadingDate.toISOString().slice(0, 10) !== input.loadingDate) {
+      throw new BadRequestException('تاریخ بارگیری معتبر نیست.');
+    }
     if (input.loadingDate < this.tehranDate()) throw new BadRequestException('تاریخ بارگیری نمی‌تواند در گذشته باشد.');
     const payment = await this.db.collection<any>('orderMeta').findOne({ _id: orderId,
       'payment.status': 'paid', 'payment.settlementStatus': 'held', 'payment.escrowAccountCode': { $type: 'string' } });

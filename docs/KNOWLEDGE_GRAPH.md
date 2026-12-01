@@ -139,6 +139,19 @@ flowchart TD
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.
 
+## Producer offer price guardrails
+
+- Product records store an optional price range (min/max) configured by management in the catalog editor. This range is the allowed producer-entered price in Karsha per sale unit, not the customer-facing price.
+- The public web catalog preserves the configured value as producerPriceRange while price continues to represent the current seller offer with the existing 15% customer-facing markup.
+- The producer offer form displays the range and checks it before submission. The backend is authoritative: POST /web/workspace/products/offers and the Excel offer import both reject missing ranges and prices outside the configured bounds. Variant offers use their own range when configured, otherwise the master product range.
+- If a product has no configured range, management must set both minimum and maximum prices before a producer can create or import an offer.
+
+## Location map coordinates
+
+- src/modules/locations/data/cities.json and provinces.json include optional WGS84 latitude/longitude coordinates for city and province centers. Existing MongoDB reference rows are enriched at startup by LocationsService.importMissing; the location endpoints return these coordinates.
+- City-center coordinates are enriched from arnpacc/iran-city-coordinates (https://github.com/arnpacc/iran-city-coordinates), MIT licensed (Copyright 2026 arnpacc). Coordinates center the map only; the user must still select the precise farm/warehouse point.
+- The website map falls back to the selected province center when a city coordinate is unavailable.
+
 ## Change-impact guide
 - Cross-cutting startup/config: `src/main.ts`, `src/app.module.ts`, `src/config/`.
 - Authentication/authorization: `src/modules/auth/` plus access checks in the target service.

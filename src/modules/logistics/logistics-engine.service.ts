@@ -298,7 +298,8 @@ export class LogisticsEngineService implements OnModuleInit {
         latitude: destination.latitude, longitude: destination.longitude,
         city: destination.city, province: destination.province, label: destination.title ?? destination.address,
       },
-      deliveryFeeKar, createdAt: order.createdAt ? new Date(order.createdAt) : new Date(),
+      deliveryFeeKar, createdAt: order.readyForPickupAt ? new Date(order.readyForPickupAt)
+        : order.updatedAt ? new Date(order.updatedAt) : order.createdAt ? new Date(order.createdAt) : new Date(),
       deadline: order.delivery?.date ? new Date(order.delivery.date) : undefined,
       pickupText, destinationText, originProvince, destinationProvince,
     };

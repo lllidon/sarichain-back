@@ -133,6 +133,7 @@ export class LogisticsEngineService implements OnModuleInit {
       this.shipments.createIndex({ status: 1, createdAt: -1 }, { name: 'ix_logistics_shipments_status_created' }),
       this.shipments.createIndex({ assignedDriverId: 1, status: 1 }, { name: 'ix_logistics_shipments_driver_status' }),
       this.shipments.createIndex({ orderIds: 1, status: 1 }, { name: 'ix_logistics_shipments_orders' }),
+      this.orders.createIndex({ status: 1, logisticsBatchScanAt: 1, createdAt: 1 }, { name: 'ix_logistics_batch_scan_rotation' }),
       this.db.collection<any>('logistics_order_locks').createIndex({ shipmentId: 1 }, { name: 'ix_logistics_order_locks_shipment' }),
       this.db.collection<any>('logistics_events').createIndex({ shipmentId: 1, occurredAt: 1 }, { name: 'ix_logistics_events_timeline' }),
     ]);
@@ -660,10 +661,16 @@ export class LogisticsEngineService implements OnModuleInit {
         { $set: { status: 'expired', expiredAt: now, updatedAt: now } });
       const [orders, activeShipments, locks] = await Promise.all([
         this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } })
-          .sort({ createdAt: 1 }).limit(200).toArray(),
+          .sort({ logisticsBatchScanAt: 1, createdAt: 1 }).limit(200).toArray(),
         this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }, { projection: { orderIds: 1 } }).toArray(),
         this.db.collection<any>('logistics_order_locks').find({}, { projection: { _id: 1 } }).toArray(),
       ]);
+      if (orders.length) {
+        await this.orders.updateMany(
+          { _id: { $in: orders.map(order => order._id) }, status: 'ready_for_pickup' },
+          { $set: { logisticsBatchScanAt: now } },
+        );
+      }
       const occupied = new Set([...activeShipments.flatMap(shipment => shipment.orderIds ?? []), ...locks.map(lock => String(lock._id))]);
       const ids = orders.map(order => String(order._id)).filter(id => !occupied.has(id));
       if (!ids.length) return { created };

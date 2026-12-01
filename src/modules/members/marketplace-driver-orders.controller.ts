@@ -58,7 +58,7 @@ export class MarketplaceDriverOrdersController {
     if (!rows.length) return { items: [], total: 0, page: 1, limit: 50 };
     const rowIds = rows.map(order => String(order._id));
     const paidMeta = await this.db.collection<any>('orderMeta').find({
-      _id: { $in: rowIds }, 'payment.status': 'paid', 'payment.settlementStatus': 'held',
+      _id: { $in: rowIds }, 'payment.status': 'paid', 'payment.settlementStatus': { $in: ['held', 'settled'] },
       'payment.escrowAccountCode': { $type: 'string' },
     }, { projection: { _id: 1 } }).toArray();
     const eligibleIds = new Set(paidMeta.map(row => String(row._id)));

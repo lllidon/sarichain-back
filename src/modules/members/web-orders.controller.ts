@@ -92,6 +92,7 @@ export class WebOrdersController {
     @InjectModel(Product.name) private readonly products: Model<Product>,
     private readonly orderPersistence: OrderPersistenceService,
     private readonly karsha: KarshaLedgerService,
+    private readonly settlement: OrderSettlementService,
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
@@ -108,6 +109,51 @@ export class WebOrdersController {
     const order = await this.orderPersistence.getOrder(member._id, orderId);
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');
     return order;
+  }
+
+  @Post(':orderId/confirm-pickup')
+  @Header('Cache-Control', 'private, no-store')
+  async confirmFarmPickup(@Headers('authorization') authorization: string | undefined, @Param('orderId') orderId: string) {
+    const member = await this.accounts.requireMember(authorization);
+    if (!/^[a-f0-9]{64}$/.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
+    const orders = this.connection.db!.collection<any>('orders');
+    const order = await orders.findOne({ _id: orderId, memberId: member._id });
+    if (!order) throw new NotFoundException('سفارش پیدا نشد.');
+    if (order.status === 'completed' && order.delivery?.method === 'pickup_at_farm') {
+      return { orderId, status: 'completed', idempotent: true };
+    }
+    if (order.status !== 'ready_for_pickup' || order.delivery?.method !== 'pickup_at_farm') {
+      throw new ConflictException('این سفارش برای دریافت مستقیم از محل تولیدکننده آماده نیست.');
+    }
+    const now = new Date();
+    await this.orderPersistence.recordWorkflowLog({
+      orderId, stage: 'customer.pickup.confirmation.requested', status: 'succeeded',
+      actorId: member._id, details: { method: 'pickup_at_farm' },
+    });
+    await this.settlement.settleCustomerPickup(orderId, member._id);
+    const updated = await orders.updateOne(
+      { _id: orderId, memberId: member._id, status: 'ready_for_pickup', 'delivery.method': 'pickup_at_farm' },
+      { $set: { status: 'completed', 'delivery.customerPickedUpAt': now, 'delivery.pickupConfirmedBy': member._id, updatedAt: now } },
+    );
+    if (!updated.modifiedCount) {
+      const current = await orders.findOne({ _id: orderId, memberId: member._id });
+      if (current?.status === 'completed') return { orderId, status: 'completed', idempotent: true };
+      throw new ConflictException('وضعیت سفارش هم‌زمان تغییر کرده است. دوباره تلاش کنید.');
+    }
+    await this.connection.db!.collection<any>('orderMeta').updateOne({ _id: orderId },
+      { $set: { 'shipping.status': 'delivered', 'shipping.deliveredAt': now, updatedAt: now } });
+    await this.connection.db!.collection<any>('sellerOrderFulfillments').updateMany(
+      { orderId, status: { $in: ['ready', 'ready_for_pickup'] } },
+      { $set: { status: 'handed_over', handedOverAt: now, updatedAt: now } },
+    );
+    await this.connection.db!.collection<any>('orderEvents').updateOne(
+      { _id: orderId + ':customer-pickup-confirmed' },
+      { $setOnInsert: { orderId, type: 'delivery.customer_pickup_confirmed',
+        fromStatus: 'ready_for_pickup', toStatus: 'completed', actorId: member._id,
+        actorType: 'customer', occurredAt: now, payload: { method: 'pickup_at_farm' }, schemaVersion: 1 } },
+      { upsert: true },
+    );
+    return { orderId, status: 'completed', idempotent: false };
   }
 
   @Post()

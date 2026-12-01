@@ -216,6 +216,7 @@ export class LogisticsEngineService implements OnModuleInit {
   }
 
   private async cargoForOrder(order: any): Promise<Cargo | null> {
+    if (order.delivery?.method === 'pickup_at_farm') return null;
     const orderId = String(order._id);
     const lines = await this.db.collection<any>('orderItems').find({ orderId }).sort({ lineNumber: 1 }).toArray();
     if (!lines.length) return null;

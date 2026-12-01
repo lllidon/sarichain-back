@@ -9,7 +9,7 @@ import { PriceRange, Product } from '../products/schemas/product.schema';
 import { CatalogQueryDto } from '../catalog/catalog-query.dto';
 import { CartService } from '../cart/cart.service';
 import { customerFacingPrice, producerOffers } from '../catalog/producer-offers';
-import { deliveryMethods, deliveryOptions, deliverySlots, quoteBasketDelivery, resolveDelivery } from './web-delivery';
+import { deliveryMethods, deliveryOptions, deliverySlots, quoteBasketDelivery, resolveDelivery, selfPickupDeliveryOption } from './web-delivery';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { OrderPersistenceService } from './order-persistence.service';
 import { KarshaLedgerService } from './karsha-ledger.service';
@@ -36,7 +36,7 @@ class DeliveryDto {
   @ApiProperty({ required: false }) @IsOptional() @IsString() @Matches(/^[a-zA-Z0-9-]{8,40}$/) addressId?: string;
   @ApiProperty({ type: DeliveryPointDto, required: false }) @IsOptional() @ValidateNested() @Type(() => DeliveryPointDto) destination?: DeliveryPointDto;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(100000000) quotedFee?: number;
-  @ApiProperty({ enum: ['direct', 'hub'], required: false }) @IsOptional() @IsIn(['direct', 'hub']) quotedRouteMode?: 'direct' | 'hub';
+  @ApiProperty({ enum: ['direct', 'hub', 'self_pickup'], required: false }) @IsOptional() @IsIn(['direct', 'hub', 'self_pickup']) quotedRouteMode?: 'direct' | 'hub' | 'self_pickup';
   @ApiProperty({ required: false }) @IsOptional() @IsNumber({ maxDecimalPlaces: 1 }) @Min(0) @Max(1000000) quotedDistanceKm?: number;
 }
 
@@ -50,7 +50,7 @@ class DeliveryQuoteLineDto {
 class DeliveryQuoteRequestDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => DeliveryQuoteLineDto)
   items!: DeliveryQuoteLineDto[];
-  @IsDefined() @ValidateNested() @Type(() => DeliveryPointDto) destination!: DeliveryPointDto;
+  @IsOptional() @ValidateNested() @Type(() => DeliveryPointDto) destination?: DeliveryPointDto;
 }
 
 class WebOrderDto {
@@ -71,7 +71,7 @@ export class WebDeliveryController {
   @Get()
   @Header('Cache-Control', 'no-store')
   options() {
-    return { methods: deliveryOptions() };
+    return { methods: [selfPickupDeliveryOption()] };
   }
 
   @Post()
@@ -142,8 +142,9 @@ export class WebOrdersController {
         quotedFee: input.delivery.quotedFee,
         quotedRouteMode: input.delivery.quotedRouteMode, quotedDistanceKm: input.delivery.quotedDistanceKm,
       };
-      if (!requestedDelivery?.destination ||
-          !Number.isFinite(requestedDelivery.destination.latitude) || !Number.isFinite(requestedDelivery.destination.longitude)) {
+      const selfPickup = requestedDelivery?.method === 'pickup_at_farm';
+      if (!selfPickup && (!requestedDelivery?.destination ||
+          !Number.isFinite(requestedDelivery.destination.latitude) || !Number.isFinite(requestedDelivery.destination.longitude))) {
         throw new BadRequestException('نشانی و موقعیت جغرافیایی مقصد برای ثبت سفارش الزامی است.');
       }
       const signature = JSON.stringify({ items: request, delivery: requestedDelivery });
@@ -221,9 +222,7 @@ export class WebOrdersController {
       });
       await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.products.validated', status: 'succeeded', actorId: member._id, correlationId: input.requestId, details: { itemCount: items.length } });
       const shippingOptions = requestedDelivery
-        ? requestedDelivery.destination
-          ? await quoteBasketDelivery(this.products.db.db!, request, requestedDelivery.destination)
-          : deliveryOptions()
+        ? await quoteBasketDelivery(this.products.db.db!, request, requestedDelivery.destination)
         : [];
       const delivery = requestedDelivery ? resolveDelivery(requestedDelivery, shippingOptions) : undefined;
       if (delivery && input.delivery?.quotedFee !== undefined && (

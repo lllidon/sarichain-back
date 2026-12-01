@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 import { producerOffers } from '../catalog/producer-offers';
 import { defaultTransportZoneTariffs, quoteTransportOrder, type TransportStopDto, type TransportZoneTariffRecord } from './transport-orders';
 
-export const deliveryMethods = ['economy', 'standard', 'express', 'urgent'] as const;
+export const deliveryMethods = ['economy', 'standard', 'express', 'urgent', 'pickup_at_farm'] as const;
 export const deliverySlots = [
   { id: 'morning', label: '۹ تا ۱۲' },
   { id: 'afternoon', label: '۱۲ تا ۱۵' },
@@ -23,7 +23,7 @@ const dateFormatter = new Intl.DateTimeFormat('en-CA', {
 export type BasketShippingLine = { productId: string; offerId?: string; quantity: number; unitId?: string };
 export type DeliveryPoint = { latitude: number; longitude: number };
 export type LegacyDeliveryOption = {
-  id: 'express' | 'standard' | 'economy';
+  id: typeof deliveryMethods[number];
   label: string;
   fee: number;
   windows: Array<{ dispatchDate: string; deliveryDate: string; slots: Array<(typeof deliverySlots)[number]> }>;
@@ -35,7 +35,7 @@ export type BasketDeliveryQuote = {
   label: string;
   fee: number;
   windows: Array<{ dispatchDate: string; deliveryDate: string; slots: typeof deliverySlots[number][] }>;
-  routeMode: 'direct' | 'hub';
+  routeMode: 'direct' | 'hub' | 'self_pickup';
   distanceKm: number;
   routingPending: boolean;
   refrigerated: boolean;
@@ -62,22 +62,38 @@ function roundKar(value: number) {
   return Math.round(value * 10000) / 10000;
 }
 
+export function selfPickupDeliveryOption(now = new Date()): BasketDeliveryQuote {
+  const today = dateFormatter.format(now);
+  const start = new Date(today + 'T12:00:00Z');
+  const windows = Array.from({ length: 7 }, (_, index) => {
+    const pickupDate = dayAt(start, index);
+    return { dispatchDate: pickupDate, deliveryDate: pickupDate, slots: [...deliverySlots] };
+  });
+  return {
+    id: 'pickup_at_farm', label: 'دریافت از درب باغ / محل تولیدکننده', fee: 0, windows,
+    routeMode: 'self_pickup', distanceKm: 0, routingPending: false,
+    refrigerated: false, fragile: false,
+    breakdown: { transportKar: 0, coldChainKar: 0, handlingKar: 0 },
+    routeLabel: 'دریافت حضوری از محل تولیدکنندگان', defaultsApplied: [],
+  };
+}
+
 export async function quoteBasketDelivery(
   db: import('mongodb').Db,
   lines: BasketShippingLine[],
-  destination: DeliveryPoint,
+  destination?: DeliveryPoint,
   now = new Date(),
 ): Promise<BasketDeliveryQuote[]> {
   if (!lines.length || lines.length > 50) throw new BadRequestException('اقلام سبد برای محاسبه حمل معتبر نیستند.');
-  if (!Number.isFinite(destination.latitude) || Math.abs(destination.latitude) > 90 ||
-      !Number.isFinite(destination.longitude) || Math.abs(destination.longitude) > 180) {
+  if (lines.some(line => !Number.isSafeInteger(line.quantity) || line.quantity < 1)) {
+    throw new BadRequestException('تعداد اقلام برای محاسبه حمل معتبر نیست.');
+  }
+  if (destination && (!Number.isFinite(destination.latitude) || Math.abs(destination.latitude) > 90 ||
+      !Number.isFinite(destination.longitude) || Math.abs(destination.longitude) > 180)) {
     throw new BadRequestException('موقعیت مقصد برای محاسبه هزینه حمل معتبر نیست.');
   }
 
   const ids = [...new Set(lines.map(line => line.productId.toLowerCase()))];
-  if (lines.some(line => !Number.isSafeInteger(line.quantity) || line.quantity < 1)) {
-    throw new BadRequestException('تعداد اقلام برای محاسبه حمل معتبر نیست.');
-  }
   const [products, offers, storedTariffs] = await Promise.all([
     db.collection('products').find({ _id: { $in: ids.map(id => new Types.ObjectId(id)) }, isActive: true },
       { projection: { name: 1, kind: 1, masterId: 1, saleUnits: 1, physical: 1 } }).toArray(),
@@ -91,6 +107,21 @@ export async function quoteBasketDelivery(
     _id: { $in: parentIds }, kind: 'master', isActive: true,
   }, { projection: { name: 1, saleUnits: 1, physical: 1 } }).toArray() : [];
   const parentMap = new Map(parents.map(product => [String(product._id), product]));
+
+  if (!destination) {
+    for (const line of lines) {
+      const product = productMap.get(line.productId.toLowerCase());
+      if (!product) throw new BadRequestException('یکی از محصولات سبد برای دریافت از محل تولیدکننده در دسترس نیست.');
+      const available = offers.get(line.productId.toLowerCase()) ?? [];
+      const offer = line.offerId ? available.find(item => item.id === line.offerId.toLowerCase())
+        : available.find(item => item.stock >= line.quantity);
+      if (!offer?.pickupLocation || !Number.isFinite(offer.pickupLocation.latitude) ||
+          !Number.isFinite(offer.pickupLocation.longitude)) {
+        throw new BadRequestException('برای دریافت مستقیم، موقعیت بارگیری یکی از تولیدکنندگان ثبت نشده است.');
+      }
+    }
+    return [selfPickupDeliveryOption(now)];
+  }
 
   type PickupGroup = { point: DeliveryPoint; label: string; weightKg: number; volumeM3: number; refrigerated: boolean; fragile: boolean; temperatureBand: string };
   const groups = new Map<string, PickupGroup>();
@@ -264,7 +295,7 @@ export async function quoteBasketDelivery(
       routeLabel: routeMode === 'hub' ? 'تجمیع در مرکز ساری‌چین' : 'ارسال مستقیم از تولیدکنندگان', defaultsApplied,
     };
   }));
-  return results;
+  return [...results, selfPickupDeliveryOption(now)];
 }
 
 

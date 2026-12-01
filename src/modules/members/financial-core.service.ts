@@ -629,6 +629,8 @@ export class FinancialCoreService implements OnModuleInit {
       journalWalletBalances.set(entry.accountCode, current);
     }
     const issues: Array<Record<string, unknown>> = [];
+    const migrationState = await this.col('financial_migrations').findOne({ _id: 'legacy-karsha-ledger-v1' });
+    if (migrationState?.status !== 'completed') issues.push({ kind: 'legacy_migration_incomplete', status: migrationState?.status || 'not_started' });
     let walletCount = 0;
     for (const member of members) {
       walletCount += 1;

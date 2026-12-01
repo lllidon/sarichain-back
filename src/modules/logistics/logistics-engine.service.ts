@@ -361,12 +361,13 @@ export class LogisticsEngineService implements OnModuleInit {
     const policy = await this.getPolicy();
     if (!policy.enabled) return { singleOrders: [], consolidatedShipments: [] };
     const now = new Date();
-    const [orders, metadata, shipments] = await Promise.all([
+    const [orders, metadata, shipments, assignedShipments] = await Promise.all([
       this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } })
         .sort({ createdAt: 1 }).limit(100).toArray(),
       this.db.collection<any>('orderMeta').find({ 'payment.status': 'paid', 'payment.settlementStatus': 'held',
         'payment.escrowAccountCode': { $type: 'string' } }, { projection: { _id: 1 } }).toArray(),
       this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }).sort({ createdAt: 1 }).limit(50).toArray(),
+      this.shipments.find({ status: 'assigned', assignedDriverId: driverId }).sort({ acceptedAt: -1 }).limit(50).toArray(),
     ]);
     const paid = new Set(metadata.map(row => String(row._id)));
     const batchedOrderIds = new Set(shipments.flatMap(shipment => shipment.orderIds ?? []));
@@ -410,7 +411,18 @@ export class LogisticsEngineService implements OnModuleInit {
         vehicleType: match.vehicleType, expiresAt: shipment.expiresAt,
       });
     }
-    return { singleOrders, consolidatedShipments };
+    const activeConsolidatedShipments = assignedShipments.map(shipment => ({
+      id: String(shipment._id), orderCount: shipment.orderIds?.length ?? 0,
+      totalWeightKg: shipment.totalWeightKg, totalVolumeM3: shipment.totalVolumeM3,
+      totalBillableWeightKg: shipment.totalBillableWeightKg,
+      pickupCount: (shipment.pickups ?? []).length, destinationCount: (shipment.destinations ?? []).length,
+      customerFreightTotalKar: shipment.financials?.customerFreightTotalKar ?? 0,
+      driverPayoutTotalKar: shipment.financials?.driverPayoutTotalKar ?? 0,
+      vehicleType: shipment.vehicleType, loadingDate: shipment.loadingDate,
+      loadingSlot: shipment.loadingSlot, orderIds: shipment.orderIds ?? [],
+      acceptedAt: shipment.acceptedAt, status: shipment.status,
+    }));
+    return { singleOrders, consolidatedShipments, activeConsolidatedShipments };
   }
 
   private allocateDriverCost(items: Array<{ orderId: string; feeKar: number; weightKg: number }>, totalCostKar: number) {

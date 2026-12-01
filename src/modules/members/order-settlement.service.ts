@@ -24,7 +24,11 @@ export class OrderSettlementService {
     const order = await orders.findOne({ _id: orderId });
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');
     const existing = await this.db.collection<any>('orderSettlements').findOne({ _id: orderId });
-    if (existing?.status === 'settled') return { orderId, status: 'settled', idempotent: true, allocations: existing.allocations };
+    if (existing?.status === 'settled') {
+      await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
+        { $set: { 'payment.settlementStatus': 'settled', 'payment.settledAt': existing.settledAt, updatedAt: new Date() } });
+      return { orderId, status: 'settled', idempotent: true, allocations: existing.allocations };
+    }
     if (order.status !== 'in_transit' || !order.delivery?.driverId || String(order.delivery.driverId) !== String(driverId)) {
       throw new ConflictException('این سفارش در وضعیت قابل تسویه برای راننده فعلی نیست.');
     }

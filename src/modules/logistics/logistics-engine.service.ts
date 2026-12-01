@@ -52,6 +52,7 @@ type Cargo = {
   temperatureBand: string;
   pickups: Point[];
   destination: Point;
+  dropoffCount?: number;
   deliveryFeeKar: number;
   createdAt: Date;
   deadline?: Date;
@@ -273,7 +274,7 @@ export class LogisticsEngineService implements OnModuleInit {
     };
   }
 
-  private async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'>,
+  private async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'> & { dropoffCount?: number },
     policy: LogisticsPolicy, mode: 'single' | 'consolidated'): Promise<VehicleMatch | null> {
     const member = await this.members.findOne({ _id: driverId, serviceTypes: 'driver', 'driverReview.status': 'approved', isActive: { $ne: false } },
       { projection: { serviceArea: 1, vehicle: 1, fullName: 1, organization: 1 } });
@@ -291,7 +292,7 @@ export class LogisticsEngineService implements OnModuleInit {
     if (cargo.billableWeightKg > capacityKg || cargo.volumeM3 > capacityM3 ||
         cargo.billableWeightKg < rule.minBillableWeightKg ||
         cargo.billableWeightKg / capacityKg < rule.minFillRatio ||
-        cargo.pickups.length + 1 > rule.maxStops) return null;
+        cargo.pickups.length + (cargo.dropoffCount ?? 1) > rule.maxStops) return null;
     const serviceArea = textOf(member.serviceArea);
     if (serviceArea && !/کل کشور|سراسری|ایران|همه|تمام/.test(serviceArea)) {
       const routeText = textOf(cargo.destinationText + ' ' + cargo.pickupText);
@@ -336,16 +337,21 @@ export class LogisticsEngineService implements OnModuleInit {
     const policy = await this.getPolicy();
     if (!policy.enabled) return [];
     const output: any[] = [];
+    const activeShipments = await this.shipments.find(
+      { status: 'offered', expiresAt: { $gt: new Date() } }, { projection: { orderIds: 1 } },
+    ).toArray();
+    const batchedOrderIds = new Set(activeShipments.flatMap(shipment => shipment.orderIds ?? []));
+    const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
+    const vehicle = await this.vehicles.findOne({ memberId: driverId });
+    const type = String((vehicle ?? member?.vehicle)?.type ?? '') as LogisticsVehicleType;
+    const rule = policy.vehicleRules[type];
+    if (!rule?.allowSingleOrder) return output;
     for (const order of rows) {
       const cargo = await this.cargoForOrder(order);
       if (!cargo) continue;
-      const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
-      const vehicle = await this.vehicles.findOne({ memberId: driverId });
-      const type = String((vehicle ?? member?.vehicle)?.type ?? '') as LogisticsVehicleType;
-      const rule = policy.vehicleRules[type];
-      if (!rule?.allowSingleOrder) continue;
       const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
       if (ageMinutes < rule.singleFallbackAfterMinutes) continue;
+      if (rule.singleFallbackAfterMinutes > 0 && batchedOrderIds.has(String(order._id))) continue;
       if (await this.vehicleFor(driverId, cargo, policy, 'single')) output.push(order);
     }
     return output;
@@ -363,6 +369,7 @@ export class LogisticsEngineService implements OnModuleInit {
       this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }).sort({ createdAt: 1 }).limit(50).toArray(),
     ]);
     const paid = new Set(metadata.map(row => String(row._id)));
+    const batchedOrderIds = new Set(shipments.flatMap(shipment => shipment.orderIds ?? []));
     const singleOrders = [];
     for (const order of orders) {
       if (!paid.has(String(order._id))) continue;
@@ -372,6 +379,7 @@ export class LogisticsEngineService implements OnModuleInit {
       if (!vehicle) continue;
       const rule = policy.vehicleRules[vehicle.vehicleType];
       if ((Date.now() - cargo.createdAt.getTime()) / 60000 < rule.singleFallbackAfterMinutes) continue;
+      if (rule.singleFallbackAfterMinutes > 0 && batchedOrderIds.has(String(order._id))) continue;
       singleOrders.push({
         orderId: cargo.orderId, orderNumber: cargo.orderNumber, weightKg: cargo.weightKg,
         volumeM3: cargo.volumeM3, billableWeightKg: cargo.billableWeightKg,
@@ -387,6 +395,7 @@ export class LogisticsEngineService implements OnModuleInit {
         volumeM3: Number(shipment.totalVolumeM3),
         pickups: shipment.pickups ?? [],
         destination: shipment.destination,
+        dropoffCount: (shipment.destinations ?? []).length || 1,
         destinationText: shipment.destinationText ?? '',
         pickupText: shipment.pickupText ?? '',
       }, policy, 'consolidated');
@@ -475,12 +484,13 @@ export class LogisticsEngineService implements OnModuleInit {
     const totalWeightKg = roundKar(selected.reduce((sum, item) => sum + item.weightKg, 0));
     const totalVolumeM3 = roundKar(selected.reduce((sum, item) => sum + item.volumeM3, 0));
     const totalBillableWeightKg = roundKar(selected.reduce((sum, item) => sum + item.billableWeightKg, 0));
+    const orderWeights = Object.fromEntries(selected.map(item => [item.orderId, item.billableWeightKg]));
     if (pickupMap.size > policy.aggregation.maxPickupStops || destinationMap.size > policy.aggregation.maxDropoffStops) return false;
     const now = new Date();
     const shipmentId = new Types.ObjectId();
     const document = {
       _id: shipmentId, batchKey, status: 'offered', orderIds,
-      orderAllocations: allocations,
+      orderAllocations: allocations, orderWeights,
       totalWeightKg, totalVolumeM3, totalBillableWeightKg,
       pickups: [...pickupMap.values()], destinations: [...destinationMap.values()],
       destination: selected[0].destination,
@@ -582,6 +592,7 @@ export class LogisticsEngineService implements OnModuleInit {
     const match = await this.vehicleFor(driver._id, {
       billableWeightKg: shipment.totalBillableWeightKg, volumeM3: shipment.totalVolumeM3,
       pickups: shipment.pickups ?? [], destination: shipment.destination,
+      dropoffCount: (shipment.destinations ?? []).length || 1,
       pickupText: shipment.pickupText ?? '', destinationText: shipment.destinationText ?? '',
     }, policy, 'consolidated');
     if (!match) throw new ConflictException('ظرفیت یا نوع وسیله شما برای این محموله مناسب نیست.');

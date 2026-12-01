@@ -1,0 +1,114 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection, Types } from 'mongoose';
+import { KarshaLedgerService } from './karsha-ledger.service';
+
+const fromMinor = (value: unknown) => typeof value === 'number' ? value / 1_000_000 : 0;
+const toMinor = (value: number) => {
+  const result = Math.round(value * 1_000_000);
+  if (!Number.isSafeInteger(result) || result < 0) throw new ConflictException('مبلغ تسویه سفارش معتبر نیست.');
+  return result;
+};
+
+@Injectable()
+export class OrderSettlementService {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly karsha: KarshaLedgerService,
+  ) {}
+
+  private get db() { return this.connection.db!; }
+
+  async settle(orderId: string, driverId: Types.ObjectId) {
+    const orders = this.db.collection<any>('orders');
+    const order = await orders.findOne({ _id: orderId });
+    if (!order) throw new NotFoundException('سفارش پیدا نشد.');
+    const existing = await this.db.collection<any>('orderSettlements').findOne({ _id: orderId });
+    if (existing?.status === 'settled') return { orderId, status: 'settled', idempotent: true, allocations: existing.allocations };
+    if (order.status !== 'in_transit' || !order.delivery?.driverId || String(order.delivery.driverId) !== String(driverId)) {
+      throw new ConflictException('این سفارش در وضعیت قابل تسویه برای راننده فعلی نیست.');
+    }
+
+    const meta = await this.db.collection<any>('orderMeta').findOne({ _id: orderId });
+    const payment = meta?.payment;
+    if (payment?.status !== 'paid' || payment?.settlementStatus !== 'held' || !payment?.escrowAccountCode) {
+      throw new ConflictException('اعتبار سفارش در حساب واسط موجود یا قابل تسویه نیست.');
+    }
+
+    const lines = await this.db.collection<any>('orderItems').find({ orderId }).sort({ lineNumber: 1 }).toArray();
+    if (!lines.length) throw new ConflictException('سفارش فاقد اقلام قابل تسویه است.');
+    const sellerTotals = new Map<string, number>();
+    for (const line of lines) {
+      const sellerId = String(line.sellerId || '');
+      if (!Types.ObjectId.isValid(sellerId)) throw new ConflictException('شناسه یکی از تولیدکنندگان سفارش معتبر نیست.');
+      const producerMinor = typeof line.producerLineSubtotal === 'number'
+        ? line.producerLineSubtotal
+        : line.lineSubtotal?.max ?? line.lineSubtotal?.min;
+      if (!Number.isSafeInteger(producerMinor) || producerMinor < 0) throw new ConflictException('سهم تولیدکننده برای یکی از اقلام معتبر نیست.');
+      sellerTotals.set(sellerId, (sellerTotals.get(sellerId) ?? 0) + producerMinor);
+    }
+
+    const producerTotalMinor = [...sellerTotals.values()].reduce((sum, amount) => sum + amount, 0);
+    const customerSubtotalMinor = order.subtotal?.max ?? order.subtotal?.min;
+    const totalMinor = order.total;
+    const shippingFee = Number(order.delivery?.fee ?? 0);
+    const shippingMinor = toMinor(shippingFee);
+    if (!Number.isSafeInteger(customerSubtotalMinor) || !Number.isSafeInteger(totalMinor) ||
+        producerTotalMinor > customerSubtotalMinor || producerTotalMinor + shippingMinor > totalMinor) {
+      throw new ConflictException('مجموع سهم تولیدکننده، حمل و مبلغ پرداخت‌شده با هم سازگار نیست.');
+    }
+    const platformMarginMinor = customerSubtotalMinor - producerTotalMinor;
+    if (producerTotalMinor + platformMarginMinor + shippingMinor !== totalMinor) {
+      throw new ConflictException('تخصیص کارسای سفارش با مبلغ امانی تطبیق ندارد.');
+    }
+
+    const escrowAccountCode = String(payment.escrowAccountCode);
+    const allocations: Array<{ accountType: string; accountId: string; amount: number }> = [];
+    for (const [sellerId, amountMinor] of [...sellerTotals.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const amount = fromMinor(amountMinor);
+      if (amount <= 0) continue;
+      await this.karsha.credit(sellerId, amount, {
+        kind: 'sale_income', reason: 'درآمد فروش سفارش ' + order.orderNumber,
+        idempotencyKey: 'order-settlement:seller:' + orderId + ':' + sellerId,
+        counterAccountCode: escrowAccountCode, actor: String(driverId),
+      });
+      allocations.push({ accountType: 'seller', accountId: sellerId, amount: amountMinor });
+    }
+
+    if (shippingMinor > 0) {
+      await this.karsha.credit(String(driverId), fromMinor(shippingMinor), {
+        kind: 'delivery_income', reason: 'هزینه حمل سفارش ' + order.orderNumber,
+        idempotencyKey: 'order-settlement:driver:' + orderId,
+        counterAccountCode: escrowAccountCode, actor: String(driverId),
+      });
+      allocations.push({ accountType: 'driver', accountId: String(driverId), amount: shippingMinor });
+    }
+
+    if (platformMarginMinor > 0) {
+      await this.karsha.transferEscrowToAccount(fromMinor(platformMarginMinor), {
+        fromAccountCode: escrowAccountCode, toAccountCode: 'marketplace_platform_revenue',
+        reason: 'سهم خدمات بازارگاه از سفارش ' + order.orderNumber,
+        idempotencyKey: 'order-settlement:platform:' + orderId, actor: String(driverId),
+      });
+      allocations.push({ accountType: 'platform', accountId: 'marketplace_platform_revenue', amount: platformMarginMinor });
+    }
+
+    const now = new Date();
+    const settlement = {
+      _id: orderId, orderId, orderNumber: order.orderNumber, status: 'settled',
+      customerId: String(order.memberId), driverId: String(driverId),
+      currency: 'KAR', escrowAccountCode, producerTotal: producerTotalMinor,
+      customerSubtotal: customerSubtotalMinor, platformMargin: platformMarginMinor,
+      deliveryFee: shippingMinor, total: totalMinor, allocations,
+      settledAt: now, createdAt: existing?.createdAt ?? now, schemaVersion: 1,
+    };
+    await this.db.collection<any>('orderSettlements').updateOne(
+      { _id: orderId, status: { $ne: 'settled' } },
+      { $setOnInsert: settlement },
+      { upsert: true },
+    );
+    await this.db.collection<any>('orderMeta').updateOne({ _id: orderId, 'payment.settlementStatus': 'held' },
+      { $set: { 'payment.settlementStatus': 'settled', 'payment.settledAt': now, updatedAt: now } });
+    return { orderId, status: 'settled', allocations };
+  }
+}

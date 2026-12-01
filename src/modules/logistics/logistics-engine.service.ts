@@ -222,9 +222,14 @@ export class LogisticsEngineService implements OnModuleInit {
             if (typeof value !== 'boolean') throw new ConflictException('مقدار قاعده ناوگان معتبر نیست.');
             (rule as any)[key] = value;
           } else if (['minBillableWeightKg', 'minFillRatio', 'maxStops', 'defaultCapacityM3', 'singleFallbackAfterMinutes'].includes(key)) {
-            if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 ||
-                (key === 'minFillRatio' && value > 1) || (key === 'maxStops' && value < 1) ||
-                (key === 'defaultCapacityM3' && value <= 0) || (key === 'singleFallbackAfterMinutes' && value > 10080)) {
+            const ranges: Record<string, [number, number]> = {
+              minBillableWeightKg: [0, 1_000_000], minFillRatio: [0, 1],
+              maxStops: [1, 100], defaultCapacityM3: [0.01, 10_000],
+              singleFallbackAfterMinutes: [0, 10_080],
+            };
+            const range = ranges[key];
+            if (typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1] ||
+                (['maxStops', 'singleFallbackAfterMinutes'].includes(key) && !Number.isInteger(value))) {
               throw new ConflictException('مقدار قاعده ناوگان معتبر نیست: ' + key);
             }
             (rule as any)[key] = value;

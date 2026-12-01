@@ -102,9 +102,10 @@ export class OrderSettlementService {
       deliveryFee: shippingMinor, total: totalMinor, allocations,
       settledAt: now, createdAt: existing?.createdAt ?? now, schemaVersion: 1,
     };
+    const { _id: settlementId, ...settlementFields } = settlement;
     await this.db.collection<any>('orderSettlements').updateOne(
       { _id: orderId },
-      { $set: settlement },
+      { $set: settlementFields, $setOnInsert: { _id: settlementId } },
       { upsert: true },
     );
     await this.db.collection<any>('orderMeta').updateOne({ _id: orderId, 'payment.settlementStatus': 'held' },

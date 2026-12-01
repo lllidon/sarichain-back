@@ -12,6 +12,13 @@ import { FinancialCoreService } from './financial-core.service';
 export class WebFinancialController {
   constructor(private readonly accounts: MarketplaceAccounts, private readonly financial: FinancialCoreService) {}
 
+  @Get('deposit-instructions')
+  @ApiBearerAuth()
+  async depositInstructions(@Headers('authorization') authorization?: string) {
+    await this.accounts.requireMember(authorization);
+    return this.financial.depositInstructions();
+  }
+
   @Get('financial-summary')
   @ApiBearerAuth()
   async summary(@Headers('authorization') authorization?: string) {

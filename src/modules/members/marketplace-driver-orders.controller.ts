@@ -144,15 +144,25 @@ export class MarketplaceDriverOrdersController {
         'delivery.driverAcceptedAt': now, updatedAt: now,
       } },
     );
-    if (!result.modifiedCount) throw new ConflictException('این سفارش دیگر برای پذیرش در دسترس نیست.');
+    let idempotent = false;
+    if (!result.modifiedCount) {
+      const current = await this.orders.findOne({ _id: orderId, 'delivery.driverId': driver._id });
+      if (current?.status !== 'driver_assigned' || current.delivery?.loadingDate !== input.loadingDate ||
+          current.delivery?.loadingSlot !== input.loadingSlot) {
+        throw new ConflictException('این سفارش دیگر برای پذیرش در دسترس نیست.');
+      }
+      idempotent = true;
+    }
     await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
       { $set: { 'shipping.status': 'driver_assigned', 'shipping.driverId': String(driver._id), updatedAt: now } });
-    await this.db.collection<any>('orderEvents').insertOne({
-      _id: orderId + ':driver-assigned', orderId, type: 'delivery.driver_assigned',
-      fromStatus: 'ready_for_pickup', toStatus: 'driver_assigned', actorId: driver._id,
-      actorType: 'driver', occurredAt: now, payload: { loadingDate: input.loadingDate, loadingSlot: input.loadingSlot }, schemaVersion: 1,
-    });
-    return { orderId, status: 'driver_assigned', loadingDate: input.loadingDate, loadingSlot: input.loadingSlot };
+    await this.db.collection<any>('orderEvents').updateOne(
+      { _id: orderId + ':driver-assigned' },
+      { $setOnInsert: { orderId, type: 'delivery.driver_assigned',
+        fromStatus: 'ready_for_pickup', toStatus: 'driver_assigned', actorId: driver._id,
+        actorType: 'driver', occurredAt: now, payload: { loadingDate: input.loadingDate, loadingSlot: input.loadingSlot }, schemaVersion: 1 } },
+      { upsert: true },
+    );
+    return { orderId, status: 'driver_assigned', loadingDate: input.loadingDate, loadingSlot: input.loadingSlot, idempotent };
   }
 
   @Patch(':orderId/pickup')

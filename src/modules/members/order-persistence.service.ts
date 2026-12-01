@@ -12,6 +12,8 @@ export interface OrderItemInput {
   unitName: string;
   unitsPerPack: number;
   price: { min: number; max: number };
+  producerPrice: number;
+  pickupLocation?: { id: string; title?: string; latitude?: number; longitude?: number };
   offerId: string;
   sellerId?: string;
   sellerName?: string;
@@ -23,10 +25,12 @@ export interface OrderCreateInput {
   signature: string;
   items: OrderItemInput[];
   subtotal: { min: number; max: number };
+  producerSubtotal: { min: number; max: number };
   price: { min: number; max: number };
   total: number;
   currency: 'KAR';
   delivery?: Record<string, unknown>;
+  payment?: { method: 'karsha'; status: 'paid'; escrowAccountCode: string; paidAt: Date };
   source: { channel: 'web'; cartRevision?: number; requestId: string };
 }
 const moneyToMinor = (value: number) => {
@@ -126,7 +130,9 @@ export class OrderPersistenceService {
       _id: input.id, orderNumber, memberId: input.memberId, createdBy: input.memberId,
       status: 'creating', inventoryStatus: 'not_reserved', currency: input.currency, subtotal: {
         min: moneyToMinor(input.subtotal.min), max: moneyToMinor(input.subtotal.max),
-      }, total: moneyToMinor(input.total), price: {
+      }, total: moneyToMinor(input.total), producerSubtotal: {
+        min: moneyToMinor(input.producerSubtotal.min), max: moneyToMinor(input.producerSubtotal.max),
+      }, price: {
         min: moneyToMinor(input.price.min), max: moneyToMinor(input.price.max),
       }, itemCount: input.items.length, source: input.source, signature: input.signature, ...(input.delivery && { delivery: input.delivery }),
       schemaVersion: 1, createdAt: existing?.createdAt ?? now, updatedAt: now,
@@ -147,6 +153,9 @@ export class OrderPersistenceService {
           unitName: item.unitName, unitsPerPack: item.unitsPerPack,
           unitPrice: { min: unitPriceMin, max: unitPriceMax },
           lineSubtotal: { min: moneyToMinor(item.price.min * item.baseQuantity), max: moneyToMinor(item.price.max * item.baseQuantity) },
+          producerUnitPrice: moneyToMinor(item.producerPrice),
+          producerLineSubtotal: moneyToMinor(item.producerPrice * item.baseQuantity),
+          ...(item.pickupLocation && { pickupLocation: item.pickupLocation }),
           currency: input.currency, sellerName: item.sellerName,
           createdBy: input.memberId, createdAt: now, updatedAt: now, schemaVersion: 1,
         }, { upsert: true });
@@ -155,7 +164,7 @@ export class OrderPersistenceService {
         $setOnInsert: { orderId: input.id, createdAt: now },
         $set: {
           shipping: input.delivery ? { method: input.delivery, status: 'pending' } : { status: 'not_requested' },
-          payment: { method: 'unselected', status: 'pending', currency: input.currency },
+          payment: input.payment ? { ...input.payment, currency: input.currency, settlementStatus: 'held' } : { method: 'unselected', status: 'pending', currency: input.currency },
           inventory: { status: 'not_reserved', source: 'seller_offers', stagingWarehouseId: null },
           discounts: { total: 0, currency: input.currency, allocations: [] },
           accounting: { provider: null, externalDocumentId: null, syncStatus: 'not_synced' },
@@ -204,8 +213,9 @@ export class OrderPersistenceService {
       const key = String(line.orderId);
       const group = byOrder.get(key) ?? [];
       const product = productById.get(String(line.productId));
+      const { producerUnitPrice, producerLineSubtotal, ...customerLine } = line;
       group.push({
-        ...line,
+        ...customerLine,
         image: product?.thumbnailUrl || product?.imageUrl || product?.gallery?.[0] || null,
         sku: product?.sku || null,
         unitPrice: { min: line.unitPrice.min / 1_000_000, max: line.unitPrice.max / 1_000_000 },
@@ -255,8 +265,9 @@ export class OrderPersistenceService {
     const productById = new Map(products.map(product => [String(product._id), product]));
     const items = lines.map(line => {
       const product = productById.get(String(line.productId));
+      const { producerUnitPrice, producerLineSubtotal, ...customerLine } = line;
       return {
-        ...line,
+        ...customerLine,
         image: product?.thumbnailUrl || product?.imageUrl || product?.gallery?.[0] || null,
         sku: product?.sku || null,
         specifications: product?.options || [],

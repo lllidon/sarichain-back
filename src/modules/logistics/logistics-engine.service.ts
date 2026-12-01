@@ -317,7 +317,8 @@ export class LogisticsEngineService implements OnModuleInit {
     const rule = policy.vehicleRules[type];
     if (mode === 'single' && !rule.allowSingleOrder) return null;
     if (mode === 'consolidated' && !rule.allowConsolidated) return null;
-    if (cargo.refrigerated && !rule.supportsRefrigeration) return null;
+    if (cargo.refrigerated && (!rule.supportsRefrigeration ||
+        !/(یخچال|سردخانه|refrigerat|cold)/i.test(String(profile.bodyType ?? '')))) return null;
     if (cargo.fragile && !rule.supportsFragile) return null;
     const capacityKg = Number(profile.capacityKg);
     const capacityM3 = Number(profile.capacityM3 ?? rule.defaultCapacityM3);

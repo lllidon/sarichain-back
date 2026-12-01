@@ -186,6 +186,7 @@ export class MarketplaceDriverOrdersController {
   @Patch(':orderId/pickup')
   @Header('Cache-Control', 'private, no-store')
   async pickup(@Headers('authorization') authorization: string | undefined, @Param('orderId') orderId: string) {
+    this.logger.log(`Driver pickup request received: ${orderId}`);
     const driver = await this.requireDriver(authorization);
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
     let order = await this.orders.findOne({ _id: orderId, 'delivery.driverId': driver._id });
@@ -194,6 +195,7 @@ export class MarketplaceDriverOrdersController {
       'payment.status': 'paid', 'payment.settlementStatus': 'held', 'payment.escrowAccountCode': { $type: 'string' } });
     if (!payment) throw new ConflictException('اعتبار امانی سفارش برای بارگیری آماده نیست.');
     if (order.status === 'driver_assigned' && order.delivery?.loadingDate && order.delivery.loadingDate > this.tehranDate()) {
+      this.logger.warn(`Driver pickup blocked until loading date: ${orderId}; loadingDate=${order.delivery.loadingDate}; tehranDate=${this.tehranDate()}`);
       throw new ConflictException('تاریخ تعیین‌شده بارگیری هنوز نرسیده است.');
     }
     if (order.status === 'driver_assigned') {
@@ -235,6 +237,7 @@ export class MarketplaceDriverOrdersController {
       { $setOnInsert: { orderId, type: 'delivery.picked_up', fromStatus: 'driver_assigned', toStatus: 'in_transit',
         actorId: driver._id, actorType: 'driver', occurredAt: now, schemaVersion: 1 } }, { upsert: true },
     );
+    this.logger.log(`Driver pickup completed: ${orderId}; status=in_transit`);
     return { orderId, status: 'in_transit', customerConfirmationCodeIssued: true };
   }
 

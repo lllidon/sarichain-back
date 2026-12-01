@@ -71,3 +71,12 @@ Every deposit or withdrawal snapshots the approved rate version and the resultin
 - The current implementation does not initiate a bank payout or verify a bank statement automatically.
 - The mock gateway is not a real payment gateway.
 - The legacy order and checkout payment workflows should be integrated and reconciled against this journal before this financial core is treated as the only accounting source. The backfill preserves historical Karsha ledger movements; it does not retroactively convert historic order Toman payments into bank settlement evidence.
+
+
+## Wallet deposit amount units
+
+- The member deposit endpoint accepts `amountUnit: "TOMAN"` with integer `amountToman`, or `amountUnit: "KARSA"` with `amountKarsa` up to 8 decimal places.
+- A Toman-denominated request converts to Karsa atoms by flooring at the wallet's 1e-8 precision (`FLOOR_TO_1E-8_KARSA`). A Karsa-denominated request calculates the payable integer Toman amount using half-up rounding (`HALF_UP_TO_TOMAN`).
+- The deposit stores the original input unit/value, both resulting amounts, the approved rate version, and the rounding mode. The server-side calculation is authoritative; client previews are informational only.
+- The same conversion is used for both the test gateway and bank-transfer deposit requests. Bank-transfer customers must pay the calculated Toman amount shown for the request.
+- Existing clients that omit `amountUnit` remain backward compatible and are treated as Toman-denominated requests.

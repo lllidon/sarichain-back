@@ -276,12 +276,20 @@ export class OrderPersistenceService {
       };
     });
     const asMoney = (range: any) => range ? { min: range.min / 1_000_000, max: range.max / 1_000_000 } : undefined;
+    const customerMeta = meta ? {
+      ...meta,
+      payment: meta.payment ? {
+        method: meta.payment.method, status: meta.payment.status, currency: meta.payment.currency,
+        paidAt: meta.payment.paidAt, settlementStatus: meta.payment.settlementStatus,
+        settledAt: meta.payment.settledAt, refundedAt: meta.payment.refundedAt,
+      } : meta.payment,
+    } : meta;
     return {
       ...order,
       total: order.total / 1_000_000,
       subtotal: asMoney(order.subtotal),
       price: asMoney(order.price),
-      items, meta,
+      items, meta: customerMeta,
       events: events.map(event => ({ type: event.type, fromStatus: event.fromStatus, toStatus: event.toStatus, occurredAt: event.occurredAt, payload: event.payload })),
       timeline: logs.map(log => ({ stage: log.stage, occurredAt: log.occurredAt, details: log.details })),
     };

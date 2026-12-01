@@ -1,5 +1,10 @@
 import { Connection, Types } from 'mongoose';
 
+export const CUSTOMER_PRICE_MARKUP_RATE = 0.15;
+export function customerFacingPrice(producerPrice: number) {
+  return Math.round(producerPrice * (1 + CUSTOMER_PRICE_MARKUP_RATE) * 1_000_000) / 1_000_000;
+}
+
 interface OfferEntry {
   memberId: Types.ObjectId;
   offer: { productId: Types.ObjectId; price: number; stock: number; reservedStock?: number; unit: string; harvestDate?: string; locationId?: Types.ObjectId };

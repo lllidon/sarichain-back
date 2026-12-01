@@ -486,6 +486,10 @@ export class WeeklyBasketSubscriptionService {
     await this.ensureIndexes();
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('شناسه نوبت معتبر نیست.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) throw new BadRequestException('تاریخ تحویل معتبر نیست.');
+    const parsedDate = new Date(deliveryDate + 'T00:00:00.000Z');
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== deliveryDate) {
+      throw new BadRequestException('تاریخ تحویل معتبر نیست.');
+    }
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(deliveryTime)) throw new BadRequestException('ساعت تحویل معتبر نیست.');
     const now = new Date();
     const occurrenceId = new Types.ObjectId(id);

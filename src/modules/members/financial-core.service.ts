@@ -46,6 +46,8 @@ export class FinancialCoreService implements OnModuleInit {
       this.payments.createIndex({ tokenHash: 1 }, { unique: true }),
       this.deposits.createIndex({ 'bankTransfer.trackingCode': 1 }, { unique: true, partialFilterExpression: { 'bankTransfer.trackingCode': { $type: 'string' } }, name: 'uniq_bank_transfer_tracking_code' }),
       this.rates.createIndex({ status: 1, effectiveFrom: -1 }),
+      this.rates.createIndex({ version: 1 }, { unique: true, name: 'uniq_financial_rate_version' }),
+      this.rates.createIndex({ status: 1 }, { unique: true, partialFilterExpression: { status: 'active' }, name: 'uniq_active_financial_rate' }),
       this.audit.createIndex({ createdAt: -1, actorId: 1 }),
       this.wallets.createIndex({ memberId: 1 }, { unique: true }),
     ]);

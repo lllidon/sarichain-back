@@ -607,7 +607,7 @@ export class FinancialCoreService implements OnModuleInit {
 
   async runReconciliation(actorId: string) {
     const [members, lotRows, walletRows, withdrawalRows] = await Promise.all([
-      this.members.find({ karshaBalance: { $ne: 0 } }, { projection: { _id: 1, karshaBalance: 1 } }).toArray(),
+      this.members.find({}, { projection: { _id: 1, karshaBalance: 1 } }).toArray(),
       this.lots.aggregate([{ $group: { _id: '$memberId', total: { $sum: '$remainingAmount' } } }]).toArray(),
       this.wallets.find({}).toArray(),
       this.withdrawals.aggregate([

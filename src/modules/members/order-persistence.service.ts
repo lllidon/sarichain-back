@@ -230,12 +230,15 @@ export class OrderPersistenceService {
     const terminal = new Set(['creating', 'completed', 'returned', 'refunded', 'cancelled', 'canceled']);
     const current = Object.entries(counts).reduce((sum, [key, value]) => sum + (terminal.has(key) ? 0 : value), 0);
     return {
-      items: headers.map(order => ({
-        ...order, total: order.total / 1_000_000,
-        subtotal: { min: order.subtotal.min / 1_000_000, max: order.subtotal.max / 1_000_000 },
-        price: { min: order.price.min / 1_000_000, max: order.price.max / 1_000_000 },
-        items: byOrder.get(String(order._id)) ?? [],
-      })),
+      items: headers.map(order => {
+        const { producerSubtotal, ...customerOrder } = order;
+        return {
+          ...customerOrder, total: order.total / 1_000_000,
+          subtotal: { min: order.subtotal.min / 1_000_000, max: order.subtotal.max / 1_000_000 },
+          price: { min: order.price.min / 1_000_000, max: order.price.max / 1_000_000 },
+          items: byOrder.get(String(order._id)) ?? [],
+        };
+      }),
       counts: {
         current, completed: counts.completed || 0,
         returned: (counts.returned || 0) + (counts.refunded || 0),
@@ -276,6 +279,10 @@ export class OrderPersistenceService {
         lineSubtotal: { min: line.lineSubtotal.min / 1_000_000, max: line.lineSubtotal.max / 1_000_000 },
       };
     });
+    const { producerSubtotal, delivery, ...customerOrder } = order;
+    const customerDelivery = delivery ? (({
+      driverId, confirmationCodeHash, confirmationAttempts, lastConfirmationAttemptAt, ...safeDelivery
+    }) => safeDelivery)(delivery) : delivery;
     const asMoney = (range: any) => range ? { min: range.min / 1_000_000, max: range.max / 1_000_000 } : undefined;
     const customerMeta = meta ? {
       ...meta,
@@ -286,7 +293,8 @@ export class OrderPersistenceService {
       } : meta.payment,
     } : meta;
     return {
-      ...order,
+      ...customerOrder,
+      delivery: customerDelivery,
       total: order.total / 1_000_000,
       subtotal: asMoney(order.subtotal),
       price: asMoney(order.price),

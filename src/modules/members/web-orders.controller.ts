@@ -13,6 +13,7 @@ import { deliveryMethods, deliveryOptions, deliverySlots, quoteBasketDelivery, r
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { OrderPersistenceService } from './order-persistence.service';
 import { KarshaLedgerService } from './karsha-ledger.service';
+import { OrderSettlementService } from './order-settlement.service';
 
 type StringIdDocument = { _id: string; [key: string]: any };
 
@@ -128,7 +129,7 @@ export class WebOrdersController {
     const now = new Date();
     await this.orderPersistence.recordWorkflowLog({
       orderId, stage: 'customer.pickup.confirmation.requested', status: 'succeeded',
-      actorId: member._id, details: { method: 'pickup_at_farm' },
+      actorId: member._id, correlationId: randomUUID(), details: { method: 'pickup_at_farm' },
     });
     await this.settlement.settleCustomerPickup(orderId, member._id);
     const updated = await orders.updateOne(

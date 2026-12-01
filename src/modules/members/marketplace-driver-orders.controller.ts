@@ -162,6 +162,9 @@ export class MarketplaceDriverOrdersController {
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
     let order = await this.orders.findOne({ _id: orderId, 'delivery.driverId': driver._id });
     if (!order) throw new NotFoundException('سفارش به حساب راننده شما واگذار نشده است.');
+    if (order.status === 'driver_assigned' && order.delivery?.loadingDate && order.delivery.loadingDate > this.tehranDate()) {
+      throw new ConflictException('تاریخ تعیین‌شده بارگیری هنوز نرسیده است.');
+    }
     if (order.status === 'driver_assigned') {
       const confirmationCode = String(randomInt(100000, 1_000_000));
       const confirmationCodeHash = createHash('sha256').update(confirmationCode).digest('hex');

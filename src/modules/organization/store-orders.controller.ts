@@ -208,6 +208,9 @@ export class StoreOrdersController {
     const orders = this.db.collection<any>('orders');
     const order = await orders.findOne({ _id: id, status: { $ne: 'creating' } });
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');
+    if (input.status !== undefined && input.status !== order.status && input.status !== 'cancelled') {
+      throw new ConflictException('تغییر مراحل سفارش فقط توسط تولیدکننده و راننده واگذارشده انجام می‌شود؛ مدیریت فقط می‌تواند سفارش را پیش از واگذاری حمل لغو کند.');
+    }
     if (input.status === 'completed' && order.status !== 'completed') {
       throw new ConflictException('تکمیل سفارش فقط پس از تأیید کد دریافت توسط راننده امکان‌پذیر است.');
     }

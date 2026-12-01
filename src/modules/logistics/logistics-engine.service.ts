@@ -195,7 +195,7 @@ export class LogisticsEngineService implements OnModuleInit {
           continue;
         }
         const ranges: Record<string, [number, number]> = {
-          minOrders: [1, 100], minWeightKg: [0, 1000000], minVolumeM3: [0, 10000], maxWaitHours: [1, 720],
+          minOrders: [2, 100], minWeightKg: [0, 1000000], minVolumeM3: [0, 10000], maxWaitHours: [1, 720],
         };
         const range = ranges[key];
         if (!range || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
@@ -203,6 +203,10 @@ export class LogisticsEngineService implements OnModuleInit {
         }
         (next.interprovincial as any)[key] = value;
       }
+    }
+    if (next.interprovincial.minOrders < next.aggregation.minOrders ||
+        next.interprovincial.minOrders > next.aggregation.maxOrders) {
+      throw new ConflictException('حداقل سفارش حمل بین‌استانی باید بین حداقل و حداکثر تعداد سفارش در تجمیع باشد.');
     }
     if (input.vehicleRules !== undefined) {
       if (!input.vehicleRules || typeof input.vehicleRules !== 'object' || Array.isArray(input.vehicleRules)) {

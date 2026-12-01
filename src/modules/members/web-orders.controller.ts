@@ -59,8 +59,8 @@ class WebOrderDto {
   @ApiProperty({ type: [OrderLineDto] })
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @ArrayUnique((item: OrderLineDto) => [item?.productId, item?.unitId ?? 'unit', item?.offerId].join(':'))
   @ValidateNested({ each: true }) @Type(() => OrderLineDto) items!: OrderLineDto[];
-  @ApiProperty({ type: DeliveryDto, required: false })
-  @IsOptional() @ValidateNested() @Type(() => DeliveryDto) delivery?: DeliveryDto;
+  @ApiProperty({ type: DeliveryDto })
+  @IsDefined() @ValidateNested() @Type(() => DeliveryDto) delivery!: DeliveryDto;
 }
 
 @ApiTags('web')
@@ -142,7 +142,11 @@ export class WebOrdersController {
         quotedFee: input.delivery.quotedFee,
         quotedRouteMode: input.delivery.quotedRouteMode, quotedDistanceKm: input.delivery.quotedDistanceKm,
       };
-      const signature = JSON.stringify(requestedDelivery ? { items: request, delivery: requestedDelivery } : request);
+      if (!requestedDelivery?.destination ||
+          !Number.isFinite(requestedDelivery.destination.latitude) || !Number.isFinite(requestedDelivery.destination.longitude)) {
+        throw new BadRequestException('نشانی و موقعیت جغرافیایی مقصد برای ثبت سفارش الزامی است.');
+      }
+      const signature = JSON.stringify({ items: request, delivery: requestedDelivery });
       const fromCart = input.cartRevision != null;
       const orderKey = fromCart ? 'cart:' + input.cartRevision : input.requestId;
       const id = createHash('sha256').update(member.id + ':' + orderKey).digest('hex');

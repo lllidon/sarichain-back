@@ -251,10 +251,11 @@ export class OrderPersistenceService {
     const order = await this.db.collection<any>('orders').findOne({ _id: orderId, memberId },
       { projection: { signature: 0, memberId: 0 } });
     if (!order) return null;
-    const [lines, meta, events, logs] = await Promise.all([
+    const [lines, meta, events, fulfillmentEvents, logs] = await Promise.all([
       this.db.collection<any>('orderItems').find({ orderId }).sort({ lineNumber: 1 }).toArray(),
       this.db.collection<any>('orderMeta').findOne({ _id: orderId }),
       this.db.collection<any>('orderEvents').find({ orderId }).sort({ occurredAt: 1, _id: 1 }).toArray(),
+      this.db.collection<any>('sellerOrderFulfillmentEvents').find({ orderId }).sort({ occurredAt: 1, _id: 1 }).toArray(),
       this.db.collection<any>('orderProcessingLogs').find({ orderId, status: 'succeeded' })
         .sort({ occurredAt: 1, _id: 1 }).toArray(),
     ]);
@@ -290,7 +291,11 @@ export class OrderPersistenceService {
       subtotal: asMoney(order.subtotal),
       price: asMoney(order.price),
       items, meta: customerMeta,
-      events: events.map(event => ({ type: event.type, fromStatus: event.fromStatus, toStatus: event.toStatus, occurredAt: event.occurredAt, payload: event.payload })),
+      events: [
+        ...events.map(event => ({ type: event.type, fromStatus: event.fromStatus, toStatus: event.toStatus, occurredAt: event.occurredAt, payload: event.payload })),
+        ...fulfillmentEvents.map(event => ({ type: 'seller.fulfillment_status_changed', fromStatus: event.fromStatus,
+          toStatus: event.toStatus, occurredAt: event.occurredAt, payload: { sellerId: event.sellerId, actorId: event.actorId } })),
+      ].sort((a, b) => new Date(a.occurredAt || 0).getTime() - new Date(b.occurredAt || 0).getTime()),
       timeline: logs.map(log => ({ stage: log.stage, occurredAt: log.occurredAt, details: log.details })),
     };
   }

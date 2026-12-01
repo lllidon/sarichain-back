@@ -103,7 +103,8 @@ export class MarketplaceDriverOrdersController {
       const stops = [
         ...[...pickupById.values()].map((pickup: any) => ({
           kind: 'pickup', label: pickup.title || 'محل بارگیری تولیدکننده',
-          province: '', city: '', address: pickup.title || 'محل بارگیری تولیدکننده',
+          province: pickup.province || '', city: pickup.city || '',
+          address: pickup.details || pickup.title || 'محل بارگیری تولیدکننده',
           latitude: pickup.latitude, longitude: pickup.longitude,
         })),
         ...(Number.isFinite(destination?.latitude) && Number.isFinite(destination?.longitude) ? [{

@@ -56,8 +56,16 @@ export class MarketplaceDriverOrdersController {
       ],
     }).sort({ updatedAt: -1, createdAt: -1 }).limit(50).toArray();
     if (!rows.length) return { items: [], total: 0, page: 1, limit: 50 };
+    const rowIds = rows.map(order => String(order._id));
+    const paidMeta = await this.db.collection<any>('orderMeta').find({
+      _id: { $in: rowIds }, 'payment.status': 'paid', 'payment.settlementStatus': 'held',
+      'payment.escrowAccountCode': { $type: 'string' },
+    }, { projection: { _id: 1 } }).toArray();
+    const eligibleIds = new Set(paidMeta.map(row => String(row._id)));
+    const eligibleRows = rows.filter(order => eligibleIds.has(String(order._id)));
+    if (!eligibleRows.length) return { items: [], total: 0, page: 1, limit: 50 };
 
-    const orderIds = rows.map(order => String(order._id));
+    const orderIds = eligibleRows.map(order => String(order._id));
     const lines = await this.db.collection<any>('orderItems').find({ orderId: { $in: orderIds } })
       .sort({ orderId: 1, lineNumber: 1 }).toArray();
     const customerIds = [...new Set(rows.map(order => String(order.memberId)).filter(Types.ObjectId.isValid))]
@@ -73,7 +81,7 @@ export class MarketplaceDriverOrdersController {
       linesByOrder.set(String(line.orderId), bucket);
     }
 
-    const items = rows.map(order => {
+    const items = eligibleRows.map(order => {
       const orderLines = linesByOrder.get(String(order._id)) ?? [];
       const pickupById = new Map<string, any>();
       for (const line of orderLines) {
@@ -134,6 +142,9 @@ export class MarketplaceDriverOrdersController {
     const driver = await this.requireDriver(authorization);
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
     if (input.loadingDate < this.tehranDate()) throw new BadRequestException('تاریخ بارگیری نمی‌تواند در گذشته باشد.');
+    const payment = await this.db.collection<any>('orderMeta').findOne({ _id: orderId,
+      'payment.status': 'paid', 'payment.settlementStatus': 'held', 'payment.escrowAccountCode': { $type: 'string' } });
+    if (!payment) throw new ConflictException('اعتبار امانی سفارش برای واگذاری حمل آماده نیست.');
     const now = new Date();
     const result = await this.orders.updateOne(
       { _id: orderId, status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } },
@@ -172,6 +183,9 @@ export class MarketplaceDriverOrdersController {
     if (!/^[a-f0-9]{64}$/i.test(orderId)) throw new NotFoundException('سفارش پیدا نشد.');
     let order = await this.orders.findOne({ _id: orderId, 'delivery.driverId': driver._id });
     if (!order) throw new NotFoundException('سفارش به حساب راننده شما واگذار نشده است.');
+    const payment = await this.db.collection<any>('orderMeta').findOne({ _id: orderId,
+      'payment.status': 'paid', 'payment.settlementStatus': 'held', 'payment.escrowAccountCode': { $type: 'string' } });
+    if (!payment) throw new ConflictException('اعتبار امانی سفارش برای بارگیری آماده نیست.');
     if (order.status === 'driver_assigned' && order.delivery?.loadingDate && order.delivery.loadingDate > this.tehranDate()) {
       throw new ConflictException('تاریخ تعیین‌شده بارگیری هنوز نرسیده است.');
     }

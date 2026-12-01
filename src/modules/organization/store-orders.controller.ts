@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, NotFoundException, Param, Patch, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Header, NotFoundException, Param, Patch, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
@@ -6,8 +6,9 @@ import { Connection, Types } from 'mongoose';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AdminGuard } from '../auth/admin.guard';
 import type { AccessRequest } from '../auth/access';
+import { KarshaLedgerService } from '../members/karsha-ledger.service';
 
-const STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'completed', 'cancelled', 'returned'] as const;
+const STATUSES = ['pending', 'confirmed', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped', 'completed', 'cancelled', 'returned'] as const;
 class StoreOrderUpdateDto {
   @IsOptional() @IsIn(STATUSES) status?: typeof STATUSES[number];
   @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(100000000) total?: number;
@@ -16,7 +17,7 @@ class StoreOrderUpdateDto {
   @IsOptional() @IsString() @MaxLength(2000) adminNote?: string;
 }
 
-const BOARD_STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'completed', 'cancelled', 'returned'] as const;
+const BOARD_STATUSES = ['pending', 'confirmed', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped', 'completed', 'cancelled', 'returned'] as const;
 const DEFAULT_BOARD_CONFIG = {
   columns: [
     { id: 'pending', title: 'سفارش جدید', statuses: ['pending'], color: 'slate', actions: [
@@ -57,7 +58,7 @@ const toMinor = (value: number) => {
 @UseGuards(AccessTokenGuard, AdminGuard)
 @Controller('organization/store-orders')
 export class StoreOrdersController {
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  constructor(@InjectConnection() private readonly connection: Connection, private readonly karsha: KarshaLedgerService) {}
   private get db() { return this.connection.db!; }
 
 
@@ -200,6 +201,12 @@ export class StoreOrdersController {
     const orders = this.db.collection<any>('orders');
     const order = await orders.findOne({ _id: id, status: { $ne: 'creating' } });
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');
+    if (input.status === 'completed' && order.status !== 'completed') {
+      throw new ConflictException('تکمیل سفارش فقط پس از تأیید کد دریافت توسط راننده امکان‌پذیر است.');
+    }
+    if (['driver_assigned', 'in_transit', 'shipped'].includes(input.status || '') && order.status !== input.status) {
+      throw new ConflictException('مراحل بارگیری و حمل باید توسط راننده واگذارشده ثبت شوند.');
+    }
     const now = new Date();
     const set: Record<string, any> = { updatedAt: now };
     if (input.status !== undefined) set.status = input.status;
@@ -213,6 +220,22 @@ export class StoreOrdersController {
       await this.db.collection<any>('orderMeta').updateOne({ _id: id }, {
         $set: { 'shipping.fee': fee, updatedAt: now }, $setOnInsert: { orderId: id, createdAt: now },
       }, { upsert: true });
+    }
+    if (input.status === 'cancelled' && order.status !== 'cancelled') {
+      const meta = await this.db.collection<any>('orderMeta').findOne({ _id: id });
+      if (meta?.payment?.settlementStatus === 'settled') {
+        throw new ConflictException('سفارش تسویه‌شده قابل لغو نیست؛ فرایند مرجوعی و سند اصلاحی لازم است.');
+      }
+      if (meta?.payment?.status === 'paid' && meta.payment.settlementStatus === 'held') {
+        await this.karsha.credit(String(order.memberId), fromMinor(order.total), {
+          kind: 'purchase_refund', reason: 'بازگشت اعتبار سفارش لغوشده ' + order.orderNumber,
+          idempotencyKey: 'order-refund:cancelled:' + id,
+          counterAccountCode: String(meta.payment.escrowAccountCode),
+          actor: request.userId,
+        });
+        await this.db.collection<any>('orderMeta').updateOne({ _id: id },
+          { $set: { 'payment.status': 'refunded', 'payment.settlementStatus': 'refunded', 'payment.refundedAt': now, updatedAt: now } });
+      }
     }
     await orders.updateOne({ _id: id }, { $set: set });
     if (input.status !== undefined && input.status !== order.status) {

@@ -111,13 +111,25 @@ export async function quoteBasketDelivery(
 
   if (!destination) {
     const pickupLocations = new Map<string, { label: string; latitude: number; longitude: number }>();
+    const offerQuantities = new Map<string, number>();
     for (const line of lines) {
       const product = productMap.get(line.productId.toLowerCase());
-      if (!product) throw new BadRequestException('یکی از محصولات سبد برای دریافت از محل تولیدکننده در دسترس نیست.');
+      const parent = product?.kind === 'variant' && product.masterId ? parentMap.get(String(product.masterId)) : undefined;
+      if (!product || (product.kind === 'variant' && !parent)) {
+        throw new BadRequestException('یکی از محصولات سبد برای دریافت از محل تولیدکننده در دسترس نیست.');
+      }
+      const units = (product.saleUnits?.length ? product.saleUnits : parent?.saleUnits) ?? [];
+      const unit = line.unitId && line.unitId !== 'unit' ? units.find((item: { code: string; quantity: number }) => item.code === line.unitId) : undefined;
+      if (line.unitId && line.unitId !== 'unit' && !unit) throw new BadRequestException('واحد فروش یکی از محصولات معتبر نیست.');
+      const baseQuantity = line.quantity * (unit?.quantity ?? 1);
       const available = offers.get(line.productId.toLowerCase()) ?? [];
       const offer = line.offerId ? available.find(item => item.id === line.offerId.toLowerCase())
-        : available.find(item => item.stock >= line.quantity);
-      if (!offer?.pickupLocation || !Number.isFinite(offer.pickupLocation.latitude) ||
+        : available.find(item => item.stock >= baseQuantity);
+      if (!offer || (offerQuantities.get(offer.id) ?? 0) + baseQuantity > offer.stock) {
+        throw new BadRequestException('موجودی عرضه برای دریافت مستقیم کافی نیست.');
+      }
+      offerQuantities.set(offer.id, (offerQuantities.get(offer.id) ?? 0) + baseQuantity);
+      if (!offer.pickupLocation || !Number.isFinite(offer.pickupLocation.latitude) ||
           !Number.isFinite(offer.pickupLocation.longitude)) {
         throw new BadRequestException('برای دریافت مستقیم، موقعیت بارگیری یکی از تولیدکنندگان ثبت نشده است.');
       }

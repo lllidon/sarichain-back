@@ -19,7 +19,7 @@ class DriverDeliveryCodeDto {
 
 @ApiTags('driver-orders')
 @ApiBearerAuth()
-@Controller('web/workspace/driver-orders')
+@Controller('web/workspace/driver/orders')
 export class MarketplaceDriverOrdersController {
   constructor(
     private readonly accounts: MarketplaceAccounts,

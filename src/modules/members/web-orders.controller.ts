@@ -120,10 +120,8 @@ export class WebOrdersController {
     const orders = this.connection.db!.collection<any>('orders');
     const order = await orders.findOne({ _id: orderId, memberId: member._id });
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');
-    if (order.status === 'completed' && order.delivery?.method === 'pickup_at_farm') {
-      return { orderId, status: 'completed', idempotent: true };
-    }
-    if (order.status !== 'ready_for_pickup' || order.delivery?.method !== 'pickup_at_farm') {
+    const alreadyCompleted = order.status === 'completed' && order.delivery?.method === 'pickup_at_farm';
+    if (!alreadyCompleted && (order.status !== 'ready_for_pickup' || order.delivery?.method !== 'pickup_at_farm')) {
       throw new ConflictException('این سفارش برای دریافت مستقیم از محل تولیدکننده آماده نیست.');
     }
     const now = new Date();
@@ -154,7 +152,7 @@ export class WebOrdersController {
         actorType: 'customer', occurredAt: now, payload: { method: 'pickup_at_farm' }, schemaVersion: 1 } },
       { upsert: true },
     );
-    return { orderId, status: 'completed', idempotent: false };
+    return { orderId, status: 'completed', idempotent: alreadyCompleted || !updated.modifiedCount };
   }
 
   @Post()

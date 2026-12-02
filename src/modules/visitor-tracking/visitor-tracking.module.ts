@@ -6,10 +6,12 @@ import { MembersModule } from '../members/members.module';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { VisitorTrackingAdminController, VisitorTrackingWebController } from './visitor-tracking.controller';
 import { VisitorTrackingService } from './visitor-tracking.service';
+import { VisitorTrackingIngestionService } from './visitor-tracking-ingestion.service';
+import { VisitorTrackingAdminService } from './visitor-tracking-admin.service';
 
 @Module({
   imports: [AuthModule, MembersModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
   controllers: [VisitorTrackingWebController, VisitorTrackingAdminController],
-  providers: [VisitorTrackingService, AccessTokenGuard, AdminGuard],
+  providers: [VisitorTrackingService, VisitorTrackingIngestionService, VisitorTrackingAdminService, AccessTokenGuard, AdminGuard],
 })
 export class VisitorTrackingModule {}

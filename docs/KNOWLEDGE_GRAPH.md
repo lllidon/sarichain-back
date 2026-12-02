@@ -165,6 +165,14 @@ flowchart TD
 - Tehran timezone conversion and schedule validation are isolated in `weekly-basket-schedule.ts`; input DTOs live under `dto/`.
 - Existing weekly subscription/occurrence documents, timing rules, discounts, worker request IDs and routes remain unchanged.
 
+## Visitor tracking module boundaries
+
+- `VisitorTrackingService` remains the stable facade and owns index initialization.
+- `VisitorTrackingIngestionService` owns guest/member session creation, event ingestion, idempotency and session ending.
+- `VisitorTrackingAdminService` owns visitor, session, event and audit queries.
+- `VisitorTrackingBaseService` centralizes the existing tracking collections; allowlisted property sanitization, path handling and user-agent summaries live in `visitor-tracking.utils.ts`.
+- Event names and request types live in `visitor-tracking.constants.ts` and `visitor-tracking.types.ts`. Existing retention periods, indexes, guest/member identity rules and tracking contracts remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

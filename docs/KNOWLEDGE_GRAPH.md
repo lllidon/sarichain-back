@@ -251,6 +251,16 @@ flowchart TD
 - `web-delivery-quote.ts` owns self-pickup options, basket quote calculation, legacy options and final delivery resolution.
 - Existing transport tariffs, route selection, refrigeration/fragile handling, fallback dimensions and quote response fields remain unchanged.
 
+## Marketplace driver order module boundaries
+
+- `MarketplaceDriverOrdersController` keeps the existing driver routes and delegates each action.
+- `MarketplaceDriverOrderService` is the stable facade for driver-order operations.
+- `DriverOrderQueryService` owns the eligible order board and customer-safe order projections.
+- `DriverOrderAcceptanceService` owns eligibility checks, payment hold validation and loading schedule assignment.
+- `DriverOrderPickupService` owns pickup state transitions, customer confirmation-code issuance and seller handover events.
+- `DriverOrderDeliveryService` owns confirmation-code verification, settlement and delivery completion.
+- `DriverOrderBaseService` centralizes driver authorization, Tehran-local date handling and existing order collections. Routes, state transitions and event IDs remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

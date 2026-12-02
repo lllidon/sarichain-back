@@ -1,12 +1,6 @@
-export const STATUSES = ['pending', 'confirmed', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped', 'completed', 'cancelled', 'returned'] as const;
-class StoreOrderUpdateDto {
-  @IsOptional() @IsIn(STATUSES) status?: typeof STATUSES[number];
-  @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(100000000) total?: number;
-  @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(100000000) shippingFee?: number;
-  @IsOptional() @IsString() @MaxLength(80) trackingCode?: string;
-  @IsOptional() @IsString() @MaxLength(2000) adminNote?: string;
-}
+import { BadRequestException } from '@nestjs/common';
 
+export const STATUSES = ['pending', 'confirmed', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped', 'completed', 'cancelled', 'returned'] as const;
 export const BOARD_STATUSES = ['pending', 'confirmed', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit', 'shipped', 'completed', 'cancelled', 'returned'] as const;
 export const DEFAULT_BOARD_CONFIG = {
   columns: [

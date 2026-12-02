@@ -11,6 +11,12 @@ export class LogisticsVehicleMatcherService {
   private get members() { return this.connection.db!.collection<any>('members'); }
   private get vehicles() { return this.connection.db!.collection<any>('member_vehicles'); }
 
+  async getDriverVehicleType(driverId: Types.ObjectId): Promise<string> {
+    const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
+    const vehicle = await this.vehicles.findOne({ memberId: driverId });
+    return String((vehicle ?? member?.vehicle)?.type ?? '');
+  }
+
   async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'> & { dropoffCount?: number; refrigerated?: boolean; fragile?: boolean },
     policy: LogisticsPolicy, mode: 'single' | 'consolidated'): Promise<VehicleMatch | null> {
     const member = await this.members.findOne({ _id: driverId, serviceTypes: 'driver', 'driverReview.status': 'approved', isActive: { $ne: false } },

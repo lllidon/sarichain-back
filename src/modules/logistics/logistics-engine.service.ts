@@ -76,9 +76,7 @@ export class LogisticsEngineService implements OnModuleInit {
     }
     const cargo = await this.cargoService.cargoForOrder(order);
     if (!cargo) throw new ConflictException('اطلاعات وزن، حجم یا موقعیت سفارش برای تخصیص حمل کامل نیست.');
-    const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
-    const vehicle = await this.vehicles.findOne({ memberId: driverId });
-    const type = String((vehicle ?? member?.vehicle)?.type ?? '') as LogisticsVehicleType;
+    const type = await this.vehicleMatcher.getDriverVehicleType(driverId) as LogisticsVehicleType;
     const rule = policy.vehicleRules[type];
     if (!rule) throw new ConflictException('نوع وسیله نقلیه شما در سیاست لجستیک تعریف نشده است.');
     const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);

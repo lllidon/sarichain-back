@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { LogisticsBatchService } from './logistics-batch.service';
 import { LogisticsCargoService } from './logistics-cargo.service';
 import { LogisticsPolicyService } from './logistics-policy.service';
+import { distanceKm } from './calculations/logistics-calculations';
 import { Cargo } from './logistics.types';
 
 @Injectable()

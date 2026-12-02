@@ -4,6 +4,7 @@ import { Connection, Types } from 'mongoose';
 import { LogisticsCargoService } from './logistics-cargo.service';
 import { LogisticsPolicyService } from './logistics-policy.service';
 import { LogisticsVehicleMatcherService } from './logistics-vehicle-matcher.service';
+import { LogisticsVehicleType } from './logistics.types';
 
 @Injectable()
 export class LogisticsDriverOffersService {

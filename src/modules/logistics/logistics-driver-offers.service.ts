@@ -1,0 +1,156 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection, Types } from 'mongoose';
+import { LogisticsCargoService } from './logistics-cargo.service';
+import { LogisticsPolicyService } from './logistics-policy.service';
+import { LogisticsVehicleMatcherService } from './logistics-vehicle-matcher.service';
+
+@Injectable()
+export class LogisticsDriverOffersService {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly policyService: LogisticsPolicyService,
+    private readonly cargoService: LogisticsCargoService,
+    private readonly vehicleMatcher: LogisticsVehicleMatcherService,
+  ) {}
+
+  private get db() { return this.connection.db!; }
+  private get orders() { return this.db.collection<any>('orders'); }
+  private get shipments() { return this.db.collection<any>('logistics_shipments'); }
+
+  async assertSingleOrderEligible(driverId: Types.ObjectId, orderId: string) {
+    const policy = await this.policyService.getPolicy();
+    const order = await this.orders.findOne({
+      _id: orderId,
+      $or: [
+        { status: 'ready_for_pickup', 'delivery.driverId': { $exists: false } },
+        { status: 'driver_assigned', 'delivery.driverId': driverId, 'logistics.mode': 'single' },
+      ],
+    });
+    if (!order) throw new ConflictException('این سفارش دیگر برای پذیرش در دسترس نیست.');
+    if (order.delivery?.method === 'pickup_at_farm') {
+      throw new ConflictException('این سفارش برای دریافت حضوری از محل تولیدکننده است و به راننده واگذار نمی‌شود.');
+    }
+    const alreadyAssigned = order.status === 'driver_assigned' && String(order.delivery?.driverId) === String(driverId);
+    if (!policy.enabled && !alreadyAssigned) throw new ConflictException('موتور لجستیک موقتاً غیرفعال است.');
+    if (!alreadyAssigned) {
+      const activeBatch = await this.shipments.findOne({
+        status: 'offered', expiresAt: { $gt: new Date() }, orderIds: orderId,
+      }, { projection: { _id: 1 } });
+      if (activeBatch) throw new ConflictException('این سفارش در یک محموله تجمیعی فعال قرار دارد و به‌صورت تکی قابل پذیرش نیست.');
+    }
+    const cargo = await this.cargoService.cargoForOrder(order);
+    if (!cargo) throw new ConflictException('اطلاعات وزن، حجم یا موقعیت سفارش برای تخصیص حمل کامل نیست.');
+    const type = await this.vehicleMatcher.getDriverVehicleType(driverId) as LogisticsVehicleType;
+    const rule = policy.vehicleRules[type];
+    if (!rule) throw new ConflictException('نوع وسیله نقلیه شما در سیاست لجستیک تعریف نشده است.');
+    const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
+    const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
+    const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
+      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+    if (!alreadyAssigned && ageMinutes < fallbackMinutes) {
+      throw new ConflictException('این سفارش در حال بررسی برای تجمیع است و هنوز نوبت پیشنهاد تکی آن نرسیده است.');
+    }
+    const match = await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single');
+    if (!match) throw new ConflictException('نوع وسیله، ظرفیت یا محدوده فعالیت شما برای این سفارش مناسب نیست.');
+    return { ...match, cargo };
+  }
+
+  async filterSingleOrderOffers(driverId: Types.ObjectId, rows: any[]) {
+    const policy = await this.policyService.getPolicy();
+    if (!policy.enabled) return [];
+    const output: any[] = [];
+    const activeShipments = await this.shipments.find(
+      { status: 'offered', expiresAt: { $gt: new Date() } }, { projection: { orderIds: 1 } },
+    ).toArray();
+    const batchedOrderIds = new Set(activeShipments.flatMap(shipment => shipment.orderIds ?? []));
+    const type = await this.vehicleMatcher.getDriverVehicleType(driverId) as LogisticsVehicleType;
+    const rule = policy.vehicleRules[type];
+    if (!rule?.allowSingleOrder) return output;
+    for (const order of rows) {
+      const cargo = await this.cargoService.cargoForOrder(order);
+      if (!cargo) continue;
+      const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
+      const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
+      const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
+      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+      if (ageMinutes < fallbackMinutes) continue;
+      if (batchedOrderIds.has(String(order._id))) continue;
+      if (await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single')) output.push(order);
+    }
+    return output;
+  }
+
+  async listDriverOffers(driverId: Types.ObjectId) {
+    const policy = await this.policyService.getPolicy();
+    if (!policy.enabled) return { singleOrders: [], consolidatedShipments: [] };
+    const now = new Date();
+    const [orders, metadata, shipments, assignedShipments] = await Promise.all([
+      this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false },
+        'delivery.method': { $ne: 'pickup_at_farm' } })
+        .sort({ createdAt: 1 }).limit(100).toArray(),
+      this.db.collection<any>('orderMeta').find({ 'payment.status': 'paid', 'payment.settlementStatus': 'held',
+        'payment.escrowAccountCode': { $type: 'string' } }, { projection: { _id: 1 } }).toArray(),
+      this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }).sort({ createdAt: 1 }).limit(50).toArray(),
+      this.shipments.find({ status: 'assigned', assignedDriverId: driverId }).sort({ acceptedAt: -1 }).limit(50).toArray(),
+    ]);
+    const paid = new Set(metadata.map(row => String(row._id)));
+    const batchedOrderIds = new Set(shipments.flatMap(shipment => shipment.orderIds ?? []));
+    const singleOrders = [];
+    for (const order of orders) {
+      if (!paid.has(String(order._id))) continue;
+      const cargo = await this.cargoService.cargoForOrder(order);
+      if (!cargo) continue;
+      const vehicle = await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single');
+      if (!vehicle) continue;
+      const rule = policy.vehicleRules[vehicle.vehicleType];
+      const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
+      const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
+      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
+      if ((Date.now() - cargo.createdAt.getTime()) / 60000 < fallbackMinutes) continue;
+      if (batchedOrderIds.has(String(order._id))) continue;
+      singleOrders.push({
+        orderId: cargo.orderId, orderNumber: cargo.orderNumber, weightKg: cargo.weightKg,
+        volumeM3: cargo.volumeM3, billableWeightKg: cargo.billableWeightKg,
+        refrigerated: cargo.refrigerated, fragile: cargo.fragile,
+        pickupCount: cargo.pickups.length, destination: cargo.destination,
+        customerFreightKar: cargo.deliveryFeeKar, vehicleType: vehicle.vehicleType,
+      });
+    }
+    const consolidatedShipments = [];
+    for (const shipment of shipments) {
+      const match = await this.vehicleMatcher.vehicleFor(driverId, {
+        billableWeightKg: Number(shipment.totalBillableWeightKg),
+        volumeM3: Number(shipment.totalVolumeM3),
+        pickups: shipment.pickups ?? [],
+        destination: shipment.destination,
+        dropoffCount: (shipment.destinations ?? []).length || 1,
+        refrigerated: Boolean(shipment.refrigerated), fragile: Boolean(shipment.fragile),
+        destinationText: shipment.destinationText ?? '',
+        pickupText: shipment.pickupText ?? '',
+      }, policy, 'consolidated');
+      if (!match) continue;
+      consolidatedShipments.push({
+        id: String(shipment._id), orderCount: shipment.orderIds.length,
+        totalWeightKg: shipment.totalWeightKg, totalVolumeM3: shipment.totalVolumeM3,
+        totalBillableWeightKg: shipment.totalBillableWeightKg,
+        pickupCount: (shipment.pickups ?? []).length, destinationCount: (shipment.destinations ?? []).length,
+        customerFreightTotalKar: shipment.financials.customerFreightTotalKar,
+        driverPayoutTotalKar: shipment.financials.driverPayoutTotalKar,
+        vehicleType: match.vehicleType, expiresAt: shipment.expiresAt,
+      });
+    }
+    const activeConsolidatedShipments = assignedShipments.map(shipment => ({
+      id: String(shipment._id), orderCount: shipment.orderIds?.length ?? 0,
+      totalWeightKg: shipment.totalWeightKg, totalVolumeM3: shipment.totalVolumeM3,
+      totalBillableWeightKg: shipment.totalBillableWeightKg,
+      pickupCount: (shipment.pickups ?? []).length, destinationCount: (shipment.destinations ?? []).length,
+      customerFreightTotalKar: shipment.financials?.customerFreightTotalKar ?? 0,
+      driverPayoutTotalKar: shipment.financials?.driverPayoutTotalKar ?? 0,
+      vehicleType: shipment.vehicleType, loadingDate: shipment.loadingDate,
+      loadingSlot: shipment.loadingSlot, orderIds: shipment.orderIds ?? [],
+      acceptedAt: shipment.acceptedAt, status: shipment.status,
+    }));
+    return { singleOrders, consolidatedShipments, activeConsolidatedShipments };
+  }
+}

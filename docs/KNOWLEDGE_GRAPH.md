@@ -144,7 +144,10 @@ flowchart TD
 
 ## Logistics module boundaries
 
-- `LogisticsEngineService` coordinates batching, driver offers, shipment lifecycle and worker-facing operations. Keep its public methods stable for the controller, worker and other backend modules.
+- `LogisticsEngineService` is the stable facade used by the controller, worker and other backend modules; its public methods delegate to focused services.
+- `LogisticsDriverOffersService` owns single-order eligibility, driver offer filtering and the driver's offer list.
+- `LogisticsBatchingService` owns worker leasing, stale-acceptance recovery and the periodic batch scan.
+- `LogisticsShipmentLifecycleService` owns consolidated shipment acceptance, rollback and completion.
 - `LogisticsPolicyService` owns the default policy, policy persistence and policy update rules. Policy DTOs live under `src/modules/logistics/dto/`.
 - `LogisticsCargoService` maps persisted orders and order items into the internal cargo model. It reads the existing `orders`, `orderItems` and `products` collections without changing their document contracts.
 - `LogisticsVehicleMatcherService` evaluates driver approval, service area, vehicle capabilities and capacity.

@@ -269,6 +269,15 @@ flowchart TD
 - `AccountUpgradeReviewService` owns applicant history, management review, document decryption and approved role/category/vehicle changes.
 - `AccountUpgradeBaseService` centralizes existing request/member collections and AES-256-GCM document handling. Existing encryption key configuration, MIME/signature checks, file limits, review rules and one-time Karsha onboarding credit remain unchanged.
 
+## Organization module boundaries
+
+- `OrganizationController` keeps existing organization routes, guards and access context binding.
+- `OrganizationService` is the stable facade.
+- `OrganizationTransportService` owns transport-order review, eligible-carrier matching, zone tariffs and transport-vehicle administration.
+- `OrganizationOrdersService` owns branch-scoped order lists.
+- `OrganizationSettingsService` owns branch/profile settings reads and writes.
+- DTOs and the settings-list enum are separated from the controller. Existing role scoping, tariff merge defaults, order review transitions and database collections remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

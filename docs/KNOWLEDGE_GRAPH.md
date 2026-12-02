@@ -1,6 +1,58 @@
+---
+document_type: architecture-knowledge-graph
+project: Sarichain / Dehat
+repository: lllidon/sarichain-back
+branch: main
+scope: backend
+updated_at: 2026-12-02
+status: maintained
+---
+
 # Sarichain Backend — Knowledge Graph
 
 > Snapshot: `main` | Architecture map for future task handoffs. Verify DTOs, guards and service logic before changing contracts.
+
+
+## Project overview — quick read
+
+Sarichain (Dehat) is a digital marketplace and operational platform for the agricultural and food supply chain. The backend supports B2B/B2C commerce and the workflows around producers, customers, service providers, drivers, inspectors, branches and logistics. It is designed to digitize existing market participants' work rather than replace them.
+
+### Current technical baseline
+
+- **Runtime:** NestJS 11, TypeScript, Mongoose 9 and MongoDB; Node.js 22+.
+- **Repository:** this repository is the backend API. The admin panel and public website are separate consumers: [sarichain-panel](https://github.com/lllidon/sarichain-panel) and [sarichain-web](https://github.com/lllidon/sarichain-web).
+- **Database:** MongoDB database `sarichain`; current collections and document contracts are part of the compatibility boundary.
+- **API documentation:** Swagger UI at `/docs`; DTO validation is globally enabled.
+- **Application modules registered in `src/app.module.ts`:** auth, catalog, home-slides, organization, locations, members, inspections, directory, visitor-tracking and logistics. Catalog taxonomy also has focused folders for categories, brands, products, cart and shared catalog logic.
+
+### Main domain flow
+
+```mermaid
+flowchart LR
+  Producer[Producer / Seller] --> Offer[Seller Offer]
+  Offer --> Catalog[Public Catalog]
+  Customer[Customer] --> Cart[Cart / Checkout]
+  Catalog --> Cart
+  Cart --> WebOrder[Web Order + Escrow]
+  WebOrder --> SellerFlow[Per-seller Fulfillment]
+  SellerFlow --> Ready[Ready for Pickup]
+  Ready --> Logistics[Driver Matching / Shipment]
+  Logistics --> Delivery[Pickup + Delivery Confirmation Code]
+  Delivery --> Settlement[Karsha Settlement]
+  Settlement --> Wallets[Producer / Driver / Platform Wallets]
+  Producer --> Inspection[Inspection Request]
+  Inspection --> Inspector[Inspector Assignment + Report]
+  Inspector --> Reward[Karsha Reward]
+  WebOrder --> Tracking[Member Activity Events]
+```
+
+The implementation details and invariants are documented in the domain sections below and in the linked subsystem documents. This graph is a navigation and relationship map, not a substitute for checking the current DTO, guard, controller and service implementation before changing behavior.
+
+### Current versus planned
+
+- **Implemented on `main`:** the backend modules and workflows described in the existing sections of this file and the linked implementation documents.
+- **Agreed product direction / not necessarily implemented:** free basic marketplace access, role-specific business workspaces, Dehat Plus and aggregated market-intelligence products.
+- **Proposed extensions:** dedicated daily-operation tools for wholesalers, wholesale-market intermediaries and factories, plus a separate analytics/data platform. Do not treat these as existing endpoints or schemas until implemented and verified.
 
 ## Runtime and stack
 - NestJS 11 + TypeScript + Mongoose 9 + MongoDB; Swagger at `/docs`.
@@ -23,6 +75,9 @@ flowchart TD
   Locations["modules/locations<br/>province/city reference data"]
   Org["modules/organization<br/>branches, profiles, orders, transport settings"]
   Inspections["modules/inspections<br/>inspector profiles, requests, assignments, reports"]
+  HomeSlides["modules/home-slides<br/>homepage slide content"]
+  VisitorTracking["modules/visitor-tracking<br/>visitor, session, activity and audit tracking"]
+  Logistics["modules/logistics<br/>driver eligibility, batching, shipments and freight allocation"]
   DB[("MongoDB: sarichain")]
   Panel["sarichain-panel"]
   Web["sarichain-web"]
@@ -34,6 +89,10 @@ flowchart TD
   App --> Directory
   App --> Locations
   App --> Org
+  App --> Inspections
+  App --> HomeSlides
+  App --> VisitorTracking
+  App --> Logistics
   Catalog --> Taxonomy
   Auth --> DB
   Catalog --> DB
@@ -43,6 +102,9 @@ flowchart TD
   Locations --> DB
   Org --> DB
   Inspections --> DB
+  HomeSlides --> DB
+  VisitorTracking --> DB
+  Logistics --> DB
   Panel -->|"Bearer JWT /admin APIs"| Auth
   Panel --> Catalog
   Panel --> Members
@@ -317,3 +379,133 @@ flowchart TD
 ## Cross-project links
 - Admin panel: https://github.com/lllidon/sarichain-panel
 - Public website: https://github.com/lllidon/sarichain-web
+
+
+## Project business model and product direction
+
+> Status legend: **IMPLEMENTED** means verified in the current backend documentation/source map; **AGREED DIRECTION** records a product decision discussed for the platform; **PROPOSED** is a future capability and must not be described as shipped; **OPEN** requires a separate implementation or commercial decision.
+
+### Platform boundary and trust principles
+
+- **AGREED DIRECTION:** Dehat provides the B2B/B2C marketplace and the operational software around existing supply-chain businesses. Producers, wholesalers, market intermediaries, retailers, factories and carriers continue to own and perform their real-world activities.
+- **AGREED DIRECTION:** Dehat is a neutral infrastructure provider, not a buyer/seller trading on its own account. It should not use members' confidential operational data to compete with them. This separation is a core trust and conflict-of-interest control.
+- **AGREED DIRECTION:** Basic marketplace participation and essential operational tools should be free. Advanced business tools, reports and enterprise integrations may be paid.
+- **AGREED DIRECTION:** A producer's declared product price should be the product price shown to the buyer; delivery and other optional service charges must be shown separately and transparently.
+- **OPEN:** The discussed 2% marketplace fee is a target commercial model, not a fully specified accounting rule. Define the fee payer, calculation base, completion/settlement trigger, tax, cancellations, refunds, discounts and B2B/B2C exceptions before implementation.
+
+### Proposed business workspaces
+
+| Product / workspace | Main users | Daily operational purpose | Status |
+|---|---|---|---|
+| **Dehat Business** | Wholesalers, shopkeepers and sellers | Private inventory, purchase, sales, price lists, customer accounts, receipts/payments and operational reports; publish only the stock the business chooses to expose to Marketplace | PROPOSED |
+| **Dehat Market** | Wholesale fruit-and-vegetable market intermediaries / commission agents | Consignment intake, owner and custody tracking, weighing, grading, splitting/merging lots, trade recording, commission, owner settlement and dispatch coordination | PROPOSED |
+| **Dehat Factory** | Food and agricultural processing factories | Raw-material demand, procurement, receiving, weight/quality inspection, raw-material inventory, production planning, consumption, yield, waste and finished-goods stock | PROPOSED |
+| **Dehat Plus** | Professional members, especially B2B businesses | Target-market discovery, tenders and sourcing opportunities, advanced monthly reports, market analysis, forecasts and business alerts | AGREED DIRECTION |
+| **Dehat Enterprise** | Factories, distributors and larger organizations | Contracted market-data APIs, custom reports and integrations with internal ERP/business systems | PROPOSED |
+
+The proposed workspaces should share identity, product taxonomy, locations, order and logistics references, but keep each business's operational records and permissions isolated. A member may hold multiple capabilities; future wholesale/intermediary/factory access should be evaluated as business capabilities and workspaces, not assumed to require unrelated login systems or a single mutually exclusive role.
+
+### Data products and privacy boundary
+
+- Private by default: a business's customer list, customer debts, account book, supplier contracts, private purchase prices, private price lists and total stock position.
+- A business controls which stock quantity and offers become public on Marketplace. Publicly offered stock must be reserved/decremented consistently across online and offline sales where the business connects those workflows.
+- **AGREED DIRECTION:** Dehat's information economy should rely on authorized, aggregated and de-identified signals, not resale of identifiable member records.
+- Candidate analytical signals include completed transactions, public offers, authorized available stock, regional supply/demand, product grade/quality, origin/destination, consignment inflow/outflow, factory raw-material demand, production consumption and transport flows.
+- Data access must have a defined purpose and contractual/legal basis. Use tenant isolation, least-privilege access, audit trails, aggregation thresholds and suppression of small groups to reduce re-identification risk.
+- Potential revenue streams: market reports, market-data APIs, partnerships with factories and distribution chains, financial institutions and insurers, demand/production forecasts, and specialist business-intelligence products. These are future products, not current backend features.
+
+### Future domain modules (proposed)
+
+- `business-workspace`: business identity, workspace membership, permissions and feature entitlements.
+- `inventory`: stock ledger, lots, locations, reservations and adjustments.
+- `procurement`: purchase requests, supplier offers, purchase orders and receiving.
+- `sales`: offline/online sales records and customer-facing order links.
+- `consignment-market`: consigned cargo ownership, custody, weighing, grading, splits/merges, commissions and owner settlements.
+- `factory-operations`: raw-material receiving, quality, production batches, yield, waste and finished goods.
+- `analytics-events` / `data-platform`: governed domain events, validation, normalization, aggregation and de-identification.
+- `market-intelligence` / `market-reports`: market indicators, target-market insights, forecasting and paid reports.
+- `subscriptions` / `feature-entitlements`: Dehat Plus and workspace plans.
+- `marketplace-fees` / `enterprise-api`: transparent marketplace fee calculation and contracted integrations.
+
+These names describe a target decomposition only. Do not add these modules to the current architecture diagram as implemented until their code and contracts exist.
+
+## Core business workflows and invariants
+
+### Marketplace order and seller fulfillment
+
+1. A customer selects current producer offers and checks out. The backend validates current offers, quantity, unit and delivery data and stores a server-authoritative order snapshot.
+2. A multi-seller order is split operationally by seller. Each seller sees and updates only their own order lines through the seller-fulfillment workflow.
+3. Seller fulfillment progresses through `pending`, `accepted`, `preparing`, `ready` and `handed_over`; this per-seller state is distinct from the main order state.
+4. Once ready for pickup, eligible driver offers or a consolidated shipment may be shown. Driver acceptance, pickup and delivery are restricted to the assigned driver and allowed state transitions.
+5. After pickup, the customer receives a delivery confirmation code. The driver submits the customer's code to complete delivery; the code is stored hashed and is not exposed to the driver.
+6. Completion triggers the configured settlement allocation. Idempotency keys and workflow events protect against duplicate credits.
+
+See [marketplace-order-lifecycle.md](marketplace-order-lifecycle.md) and [SELLER_FULFILLMENT.md](SELLER_FULFILLMENT.md).
+
+### Logistics and consolidated freight
+
+- **IMPLEMENTED:** Logistics is an isolated NestJS module at `src/modules/logistics` with its own `/logistics/*` route namespace, but currently runs inside the same API process and MongoDB database.
+- Driver matching uses approved driver status, vehicle capability/capacity, service area and cargo constraints. Small orders must not appear in heavy-vehicle feeds when they do not meet the configured eligibility rules.
+- The batching worker groups eligible, paid/escrow-held, ready-for-pickup orders using pickup/destination proximity, province pair and compatible cold-chain requirements. Current clustering uses straight-line distance; it is not road-route optimization or a guaranteed ETA.
+- **IMPLEMENTED POLICY DEFAULT:** The initial allocation model pays the driver 80% of collected combined freight and retains 20% as platform logistics margin, attributed to orders by chargeable weight and capped by each order's prepaid freight. Example: 10 orders × 1 KAR freight = 10 KAR collected; 8 KAR driver payout and 2 KAR logistics margin.
+- Consolidation savings are platform logistics margin under the current documented model; they are not automatically refunded to customers. Product marketplace margin is a separate settlement allocation.
+- Keep logistics extraction-ready: preserve `/logistics` contracts, logistics collection names, idempotency keys and order-level snapshots if the module is later split into a service.
+
+See [LOGISTICS_SUBSYSTEM.md](LOGISTICS_SUBSYSTEM.md).
+
+### Karsha and financial records
+
+- The marketplace wallet uses Karsha lots and ledger entries; the documented lot-consumption rule is FIFO, with a monthly decay policy for unused balance.
+- The financial journal is append-only and uses balanced currency-specific entries; corrections should be reversal journals rather than edits/deletes.
+- Deposits, bank-transfer review, withdrawal requests, manual bank settlement and the test-only gateway are distinct from the order escrow/settlement flow.
+- The test gateway is not a real payment provider and must never be treated as evidence of actual bank settlement.
+- Reconcile legacy wallet/order flows against the financial journal before treating the journal as the single accounting source.
+
+See [KARSA_LEDGER.md](KARSA_LEDGER.md) and [financial-core.md](financial-core.md).
+
+### Inspection workflow
+
+Producer inspection requests enter an open opportunity board. Approved, active inspectors are matched by specialty, distance and service radius. An eligible inspector claims a request, confirms a producer time slot, performs the visit and submits a report. Producer contact and precise site details are withheld from the open board until claim. Approved inspection/reward events can affect Karsha according to the inspection policy.
+
+### Visitor tracking boundary
+
+Guest tracking is intentionally essential-only: guest visitor/session identifiers and timestamps, without guest behavioral events, IP, MAC, fingerprint or device profiling. Authenticated member activity and security/audit events have separate allowlists and retention. Campaigns, visitor scoring and automated marketing are outside the current tracking phase.
+
+## Architecture and implementation conventions
+
+- Keep the backend on **NestJS + TypeScript**. Do not copy the sample Node.js repository; use only the general idea of separating responsibilities into readable modules.
+- Prefer small, cohesive services with one responsibility. Keep controllers/actions thin and use a stable facade when splitting an existing service so callers and routes remain compatible.
+- Define and maintain DTOs for request inputs. Keep DTO validation aligned with the actual public contract.
+- Preserve MongoDB collections, persisted models and existing document contracts during structural refactors. Any required schema migration must be explicit, backward-compatible where possible and documented.
+- Keep existing API routes stable. Update `sarichain-web` or `sarichain-panel` only when an API action/path or payload contract actually changes; coordinate contract changes with the corresponding repository.
+- Prioritize readability, traceability and separation of business calculations from orchestration. Do not perform unrelated UI rewrites as part of backend refactoring.
+- Before changing behavior, inspect the current controller, DTO, guards, service, schema, consumers and the relevant subsystem document. The graph is a map, not permission to assume implementation details.
+
+## Known decisions and open consistency checks
+
+1. **Price model — IMPORTANT:** The current documented order lifecycle applies `customerPrice = producerPrice * 1.15`. The later product direction is for the producer-declared product price to equal the buyer-facing product price, with a transparent marketplace fee (target discussed: 2%) instead of hidden price uplift. This is a strategic change, **not reflected by the current order lifecycle document**. Treat it as an open migration across offer display, checkout totals, escrow, producer/platform settlement, refunds and both frontends. Do not silently mix the two models.
+2. **Marketplace fee:** The 2% target still needs an explicit fee base, payer, timing, refund/return handling, tax treatment and B2B/B2C rules.
+3. **MongoDB topology:** `MONGODB_TOPOLOGY.md` documents `auto`/standalone sequential fallback for selected workflows, while `KARSA_LEDGER.md` and `financial-core.md` describe transaction-backed ledger/financial operations that require a replica set. Verify the exact workflow and service boundary before changing deployment mode; standalone sequential writes do not provide cross-collection atomicity.
+4. **Financial source of truth:** The financial journal and older order/wallet accounting are not yet documented as fully reconciled. Preserve current compatibility projections until a migration/reconciliation plan is approved.
+5. **New business workspaces:** Dehat Business, Dehat Market and Dehat Factory are product proposals. Their tenant model, permission matrix, data retention, inventory ownership/custody and accounting scope need product decisions before schema/API work.
+6. **Data commercialization:** Only authorized and sufficiently aggregated data should feed paid reports/APIs. Exact consent/contract, aggregation thresholds, retention and customer-facing disclosures remain to be specified.
+
+## Documentation index
+
+- [Knowledge graph](KNOWLEDGE_GRAPH.md) — backend modules, domain relationships and project decisions.
+- [Marketplace order lifecycle](marketplace-order-lifecycle.md) — checkout, states, confirmation code and settlement.
+- [Seller fulfillment](SELLER_FULFILLMENT.md) — per-seller order-line workflow.
+- [Logistics subsystem](LOGISTICS_SUBSYSTEM.md) — driver matching, batching, consolidated shipments and cost allocation.
+- [Hybrid shipping architecture](architecture/hybrid-shipping.md) — shipping quotes, direct/hub comparison and quote revalidation.
+- [Karsha ledger](KARSA_LEDGER.md) — wallet lots, FIFO, decay and ledger operations.
+- [Financial core](financial-core.md) — deposits, withdrawals, journal and payment gateway limits.
+- [MongoDB topology](MONGODB_TOPOLOGY.md) — standalone/replica modes and consistency limits.
+- [Weekly basket subscriptions](weekly-basket-subscriptions.md) — recurring basket contracts and worker behavior.
+
+## Knowledge graph maintenance
+
+- Update this file when a backend module, persisted collection, endpoint contract, authorization boundary, financial rule or workflow transition changes.
+- Label each new statement as implemented, agreed direction, proposed or open whenever its status could be misunderstood.
+- Keep implementation claims tied to code or a maintained subsystem document; keep future product ideas out of the "implemented" graph.
+- When a change crosses repositories, update the backend contract here and link the corresponding frontend/panel knowledge graph.
+- Keep detailed operational procedures in their focused documents; this file should remain the navigation map and concise project context.

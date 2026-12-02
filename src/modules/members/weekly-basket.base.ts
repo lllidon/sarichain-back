@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Connection, Types } from 'mongoose';
 import { MINIMUM_LEAD_MS, CANCELLATION_LEAD_MS, SCHEDULE_HORIZON_DAYS } from './weekly-basket.constants';
 import { localDateString, localWeekday, zonedDateTime } from './weekly-basket-schedule';

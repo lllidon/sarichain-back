@@ -226,6 +226,14 @@ flowchart TD
 - `WebWorkspaceBaseService` centralizes the existing workspace collections. DTOs and section/vehicle/location constants are separated from the controller.
 - Existing workspace collections, seller stock movements, category permissions, image storage and routes remain unchanged.
 
+## Order persistence module boundaries
+
+- `OrderPersistenceService` remains the stable facade used by checkout, fulfillment, transport and settlement workflows.
+- `OrderPersistenceCreateService` owns idempotent order creation, order-number allocation, line persistence, metadata and initial workflow events.
+- `OrderPersistenceQueryService` owns customer order lists, detail projections and timeline assembly.
+- `OrderPersistenceBaseService` centralizes existing order collections, indexes, processing logs, idempotency checks and customer-safe summaries.
+- Order input types and minor-unit conversion live in `order-persistence.types.ts` and `order-persistence.constants.ts`. Existing order IDs, sequence keys, statuses, money precision and collection contracts remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

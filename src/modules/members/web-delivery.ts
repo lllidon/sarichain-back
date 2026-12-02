@@ -123,7 +123,8 @@ export async function quoteBasketDelivery(
       if (line.unitId && line.unitId !== 'unit' && !unit) throw new BadRequestException('واحد فروش یکی از محصولات معتبر نیست.');
       const baseQuantity = line.quantity * (unit?.quantity ?? 1);
       const available = offers.get(line.productId.toLowerCase()) ?? [];
-      const offer = line.offerId ? available.find(item => item.id === line.offerId.toLowerCase())
+      const offerId = line.offerId?.toLowerCase();
+      const offer = offerId ? available.find(item => item.id === offerId)
         : available.find(item => item.stock >= baseQuantity);
       if (!offer || (offerQuantities.get(offer.id) ?? 0) + baseQuantity > offer.stock) {
         throw new BadRequestException('موجودی عرضه برای دریافت مستقیم کافی نیست.');

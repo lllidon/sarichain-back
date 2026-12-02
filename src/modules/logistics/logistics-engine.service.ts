@@ -309,7 +309,7 @@ export class LogisticsEngineService implements OnModuleInit {
       refrigerated, fragile, temperatureBand: [...temperatureBands][0] ?? 'ambient',
       pickups: [...pickups.values()], destination: {
         latitude: destination.latitude, longitude: destination.longitude,
-        city: destination.city, province: destination.province, label: destination.title ?? destination.address,
+        city: destination.city, province: destination.province, label: destination.label ?? destination.title ?? destination.address,
       },
       deliveryFeeKar, createdAt: order.readyForPickupAt ? new Date(order.readyForPickupAt)
         : order.updatedAt ? new Date(order.updatedAt) : order.createdAt ? new Date(order.createdAt) : new Date(),

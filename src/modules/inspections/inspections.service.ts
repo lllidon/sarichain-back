@@ -32,7 +32,6 @@ export class InspectionsService extends InspectionsBaseService implements OnModu
       this.reports.createIndex({ requestId: 1, createdAt: -1 }),
       this.photos.createIndex({ reportId: 1 }),
     ]);
-    await this.reopenLegacyOffers();
     await this.inspectorService.reopenLegacyOffers();
   }
 

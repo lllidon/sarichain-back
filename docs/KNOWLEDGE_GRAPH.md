@@ -216,6 +216,16 @@ flowchart TD
 - `StoreOrdersCommandService` owns board configuration updates, status restrictions, financial refunds and order administration mutations.
 - Status definitions, board defaults and Karsha minor-unit conversion live in `store-orders.constants.ts`; the existing order collections, status workflow, refund idempotency keys and routes remain unchanged.
 
+## Web workspace module boundaries
+
+- `WebWorkspaceController` keeps the existing routes and authentication binding; all persistence and business rules move to services.
+- `WebWorkspaceService` is the stable facade for the member workspace.
+- `WorkspaceVehicleService` owns vehicle profile persistence and driver-review reset behavior.
+- `WorkspaceEntryService` owns workspace listings, orchard/location records, image access and generic workspace entries.
+- `WorkspaceOfferService` owns producer offer creation, price-range validation, bulk offer import and offer-location updates.
+- `WebWorkspaceBaseService` centralizes the existing workspace collections. DTOs and section/vehicle/location constants are separated from the controller.
+- Existing workspace collections, seller stock movements, category permissions, image storage and routes remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

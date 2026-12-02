@@ -234,6 +234,14 @@ flowchart TD
 - `OrderPersistenceBaseService` centralizes existing order collections, indexes, processing logs, idempotency checks and customer-safe summaries.
 - Order input types and minor-unit conversion live in `order-persistence.types.ts` and `order-persistence.constants.ts`. Existing order IDs, sequence keys, statuses, money precision and collection contracts remain unchanged.
 
+## Member management module boundaries
+
+- `MembersService` remains the stable facade for existing member controllers and workflows.
+- `MemberDirectoryService` owns scoped member lists and initial organization/marketplace seed operations.
+- `MemberMutationService` owns member validation, role/review transitions, phone reservation and create/update persistence.
+- `MembersBaseService` centralizes member model selection, shared audit writes and existing model/service dependencies.
+- Member DTOs, role/group definitions and phone normalization remain the existing contracts; account permissions, branch scoping, review rules and audit behavior are preserved.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

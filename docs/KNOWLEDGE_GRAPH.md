@@ -199,6 +199,15 @@ flowchart TD
 - `InventoryAccountingPostingService` owns accounting confirmation and stock issue posting.
 - `InventoryWorkflowBaseService` centralizes existing collections, indexes and workflow log writes. Transaction boundaries, reservation IDs, outbox records and movement types remain unchanged.
 
+## Karsha ledger module boundaries
+
+- `KarshaLedgerService` remains the stable facade for marketplace, settlement, inspection and finance callers; it owns index initialization and the scheduled decay sweep.
+- `KarshaLedgerPolicyService` owns the default Karsha policy and conversion rate.
+- `KarshaWalletMutationService` owns credit, debit, FIFO lot consumption and escrow-to-account transfers.
+- `KarshaWalletDecayService` owns monthly lot decay, legacy balance migration and due-lot sweeps.
+- `KarshaLedgerQueryService` owns wallet summaries, member transaction history and administrative ledger queries.
+- `KarshaLedgerBaseService` centralizes existing collections, journal synchronization, journal posting and optional transaction handling. Existing ledger IDs, idempotency keys, decay policy and financial journal contracts remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

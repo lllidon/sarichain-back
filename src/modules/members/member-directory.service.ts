@@ -19,7 +19,7 @@ export class MemberDirectoryService extends MembersBaseService {
     @InjectModel(MemberPhone.name) phones: Model<MemberPhone>,
     @InjectModel(Branch.name) branches: Model<Branch>,
     @InjectModel(Profile.name) profiles: Model<Profile>,
-    private readonly locations: LocationsService,
+    locations: LocationsService,
     @InjectConnection() connection: Connection,
     private readonly mutation: MemberMutationService,
   ) { super(users, marketplace, phones, branches, profiles, locations, connection); }

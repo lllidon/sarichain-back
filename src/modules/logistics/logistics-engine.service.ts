@@ -9,6 +9,7 @@ import { LogisticsVehicleMatcherService } from './logistics-vehicle-matcher.serv
 import { distanceKm, roundKar } from './calculations/logistics-calculations';
 import { UpdateLogisticsPolicyDto } from './dto/update-logistics-policy.dto';
 import { Cargo, LogisticsPolicy, LogisticsVehicleType } from './logistics.types';
+export type { LogisticsPolicy, LogisticsVehicleType } from './logistics.types';
 
 @Injectable()
 export class LogisticsEngineService implements OnModuleInit {

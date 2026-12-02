@@ -13,7 +13,7 @@ export class LogisticsBatchService {
   private get db() { return this.connection.db!; }
   private get shipments() { return this.db.collection<any>('logistics_shipments'); }
 
-  async createBatch(group: Cargo[], policy: LogisticsPolicy) {
+  async createBatch(group: Cargo[], policy: LogisticsPolicy): Promise<boolean> {
     const selected = group.slice(0, policy.aggregation.maxOrders);
     if (selected.length < policy.aggregation.minOrders) return false;
     // Do not consolidate a route whose province pair is unknown; otherwise a cross-province

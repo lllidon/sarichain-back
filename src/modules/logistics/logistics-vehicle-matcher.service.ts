@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
 import { textOf } from './calculations/logistics-calculations';
-import { Cargo, LogisticsPolicy, LogisticsVehicleType, VehicleMatch } from './logistics.types';
+import { Cargo, LogisticsPolicy, LogisticsVehicleMode, LogisticsVehicleType, VehicleMatch } from './logistics.types';
 
 @Injectable()
 export class LogisticsVehicleMatcherService {
@@ -18,7 +18,7 @@ export class LogisticsVehicleMatcherService {
   }
 
   async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'> & { dropoffCount?: number; refrigerated?: boolean; fragile?: boolean },
-    policy: LogisticsPolicy, mode: 'single' | 'consolidated'): Promise<VehicleMatch | null> {
+    policy: LogisticsPolicy, mode: LogisticsVehicleMode): Promise<VehicleMatch | null> {
     const member = await this.members.findOne({ _id: driverId, serviceTypes: 'driver', 'driverReview.status': 'approved', isActive: { $ne: false } },
       { projection: { serviceArea: 1, vehicle: 1, fullName: 1, organization: 1 } });
     if (!member) return null;

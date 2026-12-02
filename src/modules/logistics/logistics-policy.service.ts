@@ -28,7 +28,7 @@ export class LogisticsPolicyService {
     };
   }
 
-  async updatePolicy(input: UpdateLogisticsPolicyDto) {
+  async updatePolicy(input: UpdateLogisticsPolicyDto): Promise<LogisticsPolicy> {
     const current = await this.getPolicy();
     const next = structuredClone(current);
     if (typeof input.enabled === 'boolean') next.enabled = input.enabled;

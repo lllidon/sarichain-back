@@ -187,7 +187,10 @@ flowchart TD
 - `WebOrderService` remains the stable facade for existing customer order routes.
 - `WebOrderQueryService` owns customer order list and detail reads.
 - `WebOrderPickupService` owns customer confirmation of farm pickup and the related settlement/workflow events.
-- `WebOrderCheckoutService` owns cart validation, product-offer selection, delivery quote validation, Karsha debit, order persistence/refund and visitor event recording.
+- `WebOrderCheckoutService` orchestrates checkout through focused preparation, payment and tracking services.
+- `WebOrderCheckoutPreparationService` normalizes the checkout request and validates cart, products, producer offers, quantities, delivery and totals.
+- `WebOrderCheckoutPaymentService` owns the Karsha debit, order persistence and automatic refund/repair path.
+- `WebOrderCheckoutTrackingService` owns the order-created visitor event and post-checkout cart clearing.
 - `WebDeliveryQuoteService` owns delivery options and basket quote requests.
 - Checkout request DTOs live under `src/modules/members/dto/`; existing order collections, accounting flow, workflow event names and HTTP routes remain unchanged.
 

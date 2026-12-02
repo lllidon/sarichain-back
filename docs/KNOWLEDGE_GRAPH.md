@@ -261,6 +261,14 @@ flowchart TD
 - `DriverOrderDeliveryService` owns confirmation-code verification, settlement and delivery completion.
 - `DriverOrderBaseService` centralizes driver authorization, Tehran-local date handling and existing order collections. Routes, state transitions and event IDs remain unchanged.
 
+## Account upgrades module boundaries
+
+- `AccountUpgradesController` keeps existing customer and management routes, authentication and multipart upload handling.
+- `AccountUpgradesService` is the stable facade.
+- `AccountUpgradeSubmissionService` owns document validation/encryption, transport and producer application submission, and producer category-change requests.
+- `AccountUpgradeReviewService` owns applicant history, management review, document decryption and approved role/category/vehicle changes.
+- `AccountUpgradeBaseService` centralizes existing request/member collections and AES-256-GCM document handling. Existing encryption key configuration, MIME/signature checks, file limits, review rules and one-time Karsha onboarding credit remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

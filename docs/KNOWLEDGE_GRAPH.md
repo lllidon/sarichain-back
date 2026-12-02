@@ -155,6 +155,16 @@ flowchart TD
 - Pure logistics calculations (money rounding, coordinate validation, distance and text normalization) belong in `calculations/logistics-calculations.ts`.
 - This modularization does not rename collections, change MongoDB schemas, alter logistics policy defaults, or change the existing `/logistics` routes.
 
+## Weekly basket subscription module boundaries
+
+- `WeeklyBasketSubscriptionService` remains the stable facade for existing controllers and workers.
+- `WeeklyBasketManagementService` owns subscription creation, updates, pause/resume and cancellation.
+- `WeeklyBasketOccurrenceService` owns member occurrence cancellation, worker leases, completion and rescheduling.
+- `WeeklyBasketAdminService` owns administrative lists, occurrence summaries and aggregation views.
+- `WeeklyBasketBaseService` centralizes existing collections, indexes, member/address eligibility and occurrence generation.
+- Tehran timezone conversion and schedule validation are isolated in `weekly-basket-schedule.ts`; input DTOs live under `dto/`.
+- Existing weekly subscription/occurrence documents, timing rules, discounts, worker request IDs and routes remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

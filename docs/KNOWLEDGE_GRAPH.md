@@ -109,6 +109,13 @@ flowchart TD
 - This fixes the deployment TypeScript errors TS2339 (`filter` does not exist on `Set<string>`) and TS7006 (implicit `any` for `id`). Merged to `main` in backend PR #8.
 - When local builds pass but deployment fails on this line, compare the deployed checkout/commit with `origin/main`; the source being built may differ from the current local tree or may be stale. Confirm the deployed commit contains the `Array.from(new Set(...))` expression.
 
+## Logistics and delivery build compatibility
+
+- `LogisticsEngineService` uses an internal `Point` shape for pickup and destination snapshots. The destination may retain its display text as `label`, `title`, or `address`; keep these optional metadata fields in the type when the cargo mapper reads them. The destination label preference is `label ?? title ?? address`.
+- `BasketShippingLine.offerId` is optional. In `web-delivery.ts`, narrow it once with `const offerId = line.offerId?.toLowerCase()` before using it inside a lookup callback; do not call `toLowerCase()` directly on the optional property from inside the callback.
+- These changes are TypeScript build-safety fixes only. They preserve the persisted destination text fallback and offer selection behavior; no public endpoint or database contract changes.
+- Verification: the two reported TypeScript diagnostics were addressed on `main`. Re-run `npm run build` in the checked-out backend environment to confirm the full project build; this repository currently has no GitHub Actions workflow runs configured for push validation.
+
 ## Local catalog image storage
 
 - `src/scripts/download-catalog-images.ts` downloads demo catalog product and category images, converts them to optimized WebP, and writes them under `public/uploads/products/` and `public/uploads/category/`.

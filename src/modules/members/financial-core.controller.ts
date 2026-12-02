@@ -7,6 +7,11 @@ import type { AccessRequest } from '../auth/access';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { FinancialCoreService } from './financial-core.service';
 import { renderGatewayReturnPage, renderTestGatewayPage } from './test-gateway-page';
+import { CreateFinancialDepositDto } from './dto/create-financial-deposit.dto';
+import { CreateFinancialWithdrawalDto } from './dto/create-financial-withdrawal.dto';
+import { ReviewFinancialRequestDto } from './dto/review-financial-request.dto';
+import { SettleFinancialWithdrawalDto } from './dto/settle-financial-withdrawal.dto';
+import { ProposeKarshaRateDto } from './dto/propose-karsha-rate.dto';
 
 @ApiTags('financial-core')
 @Controller('web/karsha')
@@ -32,7 +37,7 @@ export class WebFinancialController {
   async createDeposit(
     @Headers('authorization') authorization: string | undefined,
     @Headers('idempotency-key') key: string | undefined,
-    @Body() body: Record<string, unknown>,
+    @Body() body: CreateFinancialDepositDto,
   ) {
     const member = await this.accounts.requireMember(authorization);
     return this.financial.createDeposit(member.id, body, key || '');
@@ -50,7 +55,7 @@ export class WebFinancialController {
   async createWithdrawal(
     @Headers('authorization') authorization: string | undefined,
     @Headers('idempotency-key') key: string | undefined,
-    @Body() body: Record<string, unknown>,
+    @Body() body: CreateFinancialWithdrawalDto,
   ) {
     const member = await this.accounts.requireMember(authorization);
     return this.financial.createWithdrawal(member.id, body, key || '');
@@ -116,7 +121,7 @@ export class AdminFinancialController {
   reviewDeposit(
     @Req() request: AccessRequest,
     @Param('id') id: string,
-    @Body() body: { status?: string; note?: string },
+    @Body() body: ReviewFinancialRequestDto,
   ) {
     this.authorize(request);
     if (!['approved', 'rejected'].includes(body.status || '') || (body.note && body.note.length > 500)) {
@@ -136,7 +141,7 @@ export class AdminFinancialController {
   reviewWithdrawal(
     @Req() request: AccessRequest,
     @Param('id') id: string,
-    @Body() body: { status?: string; note?: string },
+    @Body() body: ReviewFinancialRequestDto,
   ) {
     this.authorize(request);
     if (!['approved', 'rejected'].includes(body.status || '') || (body.note && body.note.length > 500)) {
@@ -146,7 +151,7 @@ export class AdminFinancialController {
   }
 
   @Post('withdrawals/:id/settle')
-  settleWithdrawal(@Req() request: AccessRequest, @Param('id') id: string, @Body() body: { trackingCode?: string }) {
+  settleWithdrawal(@Req() request: AccessRequest, @Param('id') id: string, @Body() body: SettleFinancialWithdrawalDto) {
     this.authorize(request);
     return this.financial.settleWithdrawal(id, request.userId, String(body.trackingCode || ''));
   }
@@ -176,7 +181,7 @@ export class AdminFinancialController {
   }
 
   @Post('rates/proposals')
-  proposeRate(@Req() request: AccessRequest, @Body() body: Record<string, unknown>) {
+  proposeRate(@Req() request: AccessRequest, @Body() body: ProposeKarshaRateDto) {
     this.authorize(request);
     return this.financial.proposeRate(request.userId, body);
   }

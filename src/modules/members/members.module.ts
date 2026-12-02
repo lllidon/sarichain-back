@@ -32,12 +32,17 @@ import { MarketplaceDriverOrdersController } from './marketplace-driver-orders.c
 import { OrderSettlementService } from './order-settlement.service';
 import { KarshaLedgerService } from './karsha-ledger.service';
 import { FinancialCoreService } from './financial-core.service';
+import { FinancialDepositService } from './financial-deposit.service';
+import { FinancialWithdrawalService } from './financial-withdrawal.service';
+import { FinancialAdminService } from './financial-admin.service';
+import { FinancialRateService } from './financial-rate.service';
+import { FinancialReconciliationService } from './financial-reconciliation.service';
 import { WebFinancialController, AdminFinancialController, TestGatewayPageController } from './financial-core.controller';
 
 @Module({
   imports: [CartModule, ProductsModule, AuthModule, OrganizationModule, LocationsModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]), MongooseModule.forFeature(memberModels)],
   controllers: [WebFinancialController, AdminFinancialController, TestGatewayPageController, MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, MarketplaceDriverOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
-  providers: [FinancialCoreService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, OrderSettlementService, WeeklyBasketSubscriptionService],
+  providers: [FinancialCoreService, FinancialDepositService, FinancialWithdrawalService, FinancialAdminService, FinancialRateService, FinancialReconciliationService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, OrderSettlementService, WeeklyBasketSubscriptionService],
   exports: [MarketplaceAccounts],
 })
 export class MembersModule {}

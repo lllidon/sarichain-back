@@ -142,6 +142,154 @@ flowchart TD
 - Web ingestion endpoints: `POST /web/tracking/session/start`, `POST /web/tracking/events`, and `POST /web/tracking/session/end`. Management-only reads: `GET /tracking/visitors`, `/tracking/sessions`, `/tracking/events`, and `/tracking/audit`; they require `AccessTokenGuard` and `AdminGuard` (management role).
 - Event DTOs are allowlisted/versioned and require UUID `eventId`; a unique event index makes retries idempotent. Session IDs are also idempotent. Do not add campaign execution, scoring, offers or messaging to this phase.
 
+## Logistics module boundaries
+
+- `LogisticsEngineService` is the stable facade used by the controller, worker and other backend modules; its public methods delegate to focused services.
+- `LogisticsDriverOffersService` owns single-order eligibility, driver offer filtering and the driver's offer list.
+- `LogisticsBatchingService` owns worker leasing, stale-acceptance recovery and the periodic batch scan.
+- `LogisticsShipmentLifecycleService` owns consolidated shipment acceptance, rollback and completion.
+- `LogisticsPolicyService` owns the default policy, policy persistence and policy update rules. Policy DTOs live under `src/modules/logistics/dto/`.
+- `LogisticsCargoService` maps persisted orders and order items into the internal cargo model. It reads the existing `orders`, `orderItems` and `products` collections without changing their document contracts.
+- `LogisticsVehicleMatcherService` evaluates driver approval, service area, vehicle capabilities and capacity.
+- `LogisticsBatchService` creates consolidated shipment documents and records shipment-created events. Driver cost allocation is isolated in `calculations/driver-cost-allocation.ts`.
+- Pure logistics calculations (money rounding, coordinate validation, distance and text normalization) belong in `calculations/logistics-calculations.ts`.
+- This modularization does not rename collections, change MongoDB schemas, alter logistics policy defaults, or change the existing `/logistics` routes.
+
+## Weekly basket subscription module boundaries
+
+- `WeeklyBasketSubscriptionService` remains the stable facade for existing controllers and workers.
+- `WeeklyBasketManagementService` owns subscription creation, updates, pause/resume and cancellation.
+- `WeeklyBasketOccurrenceService` owns member occurrence cancellation, worker leases, completion and rescheduling.
+- `WeeklyBasketAdminService` owns administrative lists, occurrence summaries and aggregation views.
+- `WeeklyBasketBaseService` centralizes existing collections, indexes, member/address eligibility and occurrence generation.
+- Tehran timezone conversion and schedule validation are isolated in `weekly-basket-schedule.ts`; input DTOs live under `dto/`.
+- Existing weekly subscription/occurrence documents, timing rules, discounts, worker request IDs and routes remain unchanged.
+
+## Visitor tracking module boundaries
+
+- `VisitorTrackingService` remains the stable facade and owns index initialization.
+- `VisitorTrackingIngestionService` owns guest/member session creation, event ingestion, idempotency and session ending.
+- `VisitorTrackingAdminService` owns visitor, session, event and audit queries.
+- `VisitorTrackingBaseService` centralizes the existing tracking collections; allowlisted property sanitization, path handling and user-agent summaries live in `visitor-tracking.utils.ts`.
+- Event names and request types live in `visitor-tracking.constants.ts` and `visitor-tracking.types.ts`. Existing retention periods, indexes, guest/member identity rules and tracking contracts remain unchanged.
+
+## Catalog write module boundaries
+
+- `CatalogWriteService` remains the stable facade used by `CatalogController`.
+- `CatalogTagWriteService` owns tag creation and normalization.
+- `CatalogEntryWriteService` owns brand/category/product create and update rules.
+- `CatalogDeleteService` owns relationship-aware deletion checks.
+- `CatalogWriteCoordinator` preserves serialized writes and maps existing Mongo validation/duplicate-key outcomes.
+- Collection field allowlists and ObjectId conversion live in `catalog-write.constants.ts`; the existing `CatalogWriteDto`, product/category/brand models and public routes remain unchanged.
+
+## Web order module boundaries
+
+- `WebOrderService` remains the stable facade for existing customer order routes.
+- `WebOrderQueryService` owns customer order list and detail reads.
+- `WebOrderPickupService` owns customer confirmation of farm pickup and the related settlement/workflow events.
+- `WebOrderCheckoutService` orchestrates checkout through focused preparation, payment and tracking services.
+- `WebOrderCheckoutPreparationService` normalizes the checkout request and validates cart, products, producer offers, quantities, delivery and totals.
+- `WebOrderCheckoutPaymentService` owns the Karsha debit, order persistence and automatic refund/repair path.
+- `WebOrderCheckoutTrackingService` owns the order-created visitor event and post-checkout cart clearing.
+- `WebDeliveryQuoteService` owns delivery options and basket quote requests.
+- Checkout request DTOs live under `src/modules/members/dto/`; existing order collections, accounting flow, workflow event names and HTTP routes remain unchanged.
+
+## Inventory workflow module boundaries
+
+- `InventoryWorkflowService` remains the stable facade used by order, seller and accounting workflows.
+- `InventoryStockQueryService` owns stock summaries, staging balances, movement history and order processing logs.
+- `InventoryReservationService` owns seller-stock reservation, staging warehouse balances and reservation release.
+- `InventoryAccountingPostingService` owns accounting confirmation and stock issue posting.
+- `InventoryWorkflowBaseService` centralizes existing collections, indexes and workflow log writes. Transaction boundaries, reservation IDs, outbox records and movement types remain unchanged.
+
+## Karsha ledger module boundaries
+
+- `KarshaLedgerService` remains the stable facade for marketplace, settlement, inspection and finance callers; it owns index initialization and the scheduled decay sweep.
+- `KarshaLedgerPolicyService` owns the default Karsha policy and conversion rate.
+- `KarshaWalletMutationService` owns credit, debit, FIFO lot consumption and escrow-to-account transfers.
+- `KarshaWalletDecayService` owns monthly lot decay, legacy balance migration and due-lot sweeps.
+- `KarshaLedgerQueryService` owns wallet summaries, member transaction history and administrative ledger queries.
+- `KarshaLedgerBaseService` centralizes existing collections, journal synchronization, journal posting and optional transaction handling. Existing ledger IDs, idempotency keys, decay policy and financial journal contracts remain unchanged.
+
+## Store orders module boundaries
+
+- `StoreOrdersController` only handles route binding, authentication context and DTO input.
+- `StoreOrdersService` is the stable facade for store-order administration.
+- `StoreOrdersQueryService` owns board configuration reads, filtered order lists and order detail projections.
+- `StoreOrdersCommandService` owns board configuration updates, status restrictions, financial refunds and order administration mutations.
+- Status definitions, board defaults and Karsha minor-unit conversion live in `store-orders.constants.ts`; the existing order collections, status workflow, refund idempotency keys and routes remain unchanged.
+
+## Web workspace module boundaries
+
+- `WebWorkspaceController` keeps the existing routes and authentication binding; all persistence and business rules move to services.
+- `WebWorkspaceService` is the stable facade for the member workspace.
+- `WorkspaceVehicleService` owns vehicle profile persistence and driver-review reset behavior.
+- `WorkspaceEntryService` owns workspace listings, orchard/location records, image access and generic workspace entries.
+- `WorkspaceOfferService` owns producer offer creation, price-range validation, bulk offer import and offer-location updates.
+- `WebWorkspaceBaseService` centralizes the existing workspace collections. DTOs and section/vehicle/location constants are separated from the controller.
+- Existing workspace collections, seller stock movements, category permissions, image storage and routes remain unchanged.
+
+## Order persistence module boundaries
+
+- `OrderPersistenceService` remains the stable facade used by checkout, fulfillment, transport and settlement workflows.
+- `OrderPersistenceCreateService` owns idempotent order creation, order-number allocation, line persistence, metadata and initial workflow events.
+- `OrderPersistenceQueryService` owns customer order lists, detail projections and timeline assembly.
+- `OrderPersistenceBaseService` centralizes existing order collections, indexes, processing logs, idempotency checks and customer-safe summaries.
+- Order input types and minor-unit conversion live in `order-persistence.types.ts` and `order-persistence.constants.ts`. Existing order IDs, sequence keys, statuses, money precision and collection contracts remain unchanged.
+
+## Member management module boundaries
+
+- `MembersService` remains the stable facade for existing member controllers and workflows.
+- `MemberDirectoryService` owns scoped member lists and initial organization/marketplace seed operations.
+- `MemberMutationService` owns member validation, role/review transitions, phone reservation and create/update persistence.
+- `MembersBaseService` centralizes member model selection, shared audit writes and existing model/service dependencies.
+- Member DTOs, role/group definitions and phone normalization remain the existing contracts; account permissions, branch scoping, review rules and audit behavior are preserved.
+
+## Web delivery module boundaries
+
+- `web-delivery.ts` remains a compatibility barrel for existing checkout and quote callers.
+- `web-delivery.constants.ts` owns delivery methods, slots, timing policies and the Tehran date formatter.
+- `web-delivery.types.ts` owns basket shipping, delivery point, quote and legacy option contracts.
+- `web-delivery-calculations.ts` owns date, stop and money-rounding helpers.
+- `web-delivery-quote.ts` owns self-pickup options, basket quote calculation, legacy options and final delivery resolution.
+- Existing transport tariffs, route selection, refrigeration/fragile handling, fallback dimensions and quote response fields remain unchanged.
+
+## Marketplace driver order module boundaries
+
+- `MarketplaceDriverOrdersController` keeps the existing driver routes and delegates each action.
+- `MarketplaceDriverOrderService` is the stable facade for driver-order operations.
+- `DriverOrderQueryService` owns the eligible order board and customer-safe order projections.
+- `DriverOrderAcceptanceService` owns eligibility checks, payment hold validation and loading schedule assignment.
+- `DriverOrderPickupService` owns pickup state transitions, customer confirmation-code issuance and seller handover events.
+- `DriverOrderDeliveryService` owns confirmation-code verification, settlement and delivery completion.
+- `DriverOrderBaseService` centralizes driver authorization, Tehran-local date handling and existing order collections. Routes, state transitions and event IDs remain unchanged.
+
+## Account upgrades module boundaries
+
+- `AccountUpgradesController` keeps existing customer and management routes, authentication and multipart upload handling.
+- `AccountUpgradesService` is the stable facade.
+- `AccountUpgradeSubmissionService` owns document validation/encryption, transport and producer application submission, and producer category-change requests.
+- `AccountUpgradeReviewService` owns applicant history, management review, document decryption and approved role/category/vehicle changes.
+- `AccountUpgradeBaseService` centralizes existing request/member collections and AES-256-GCM document handling. Existing encryption key configuration, MIME/signature checks, file limits, review rules and one-time Karsha onboarding credit remain unchanged.
+
+## Organization module boundaries
+
+- `OrganizationController` keeps existing organization routes, guards and access context binding.
+- `OrganizationService` is the stable facade.
+- `OrganizationTransportService` owns transport-order review, eligible-carrier matching, zone tariffs and transport-vehicle administration.
+- `OrganizationOrdersService` owns branch-scoped order lists.
+- `OrganizationSettingsService` owns branch/profile settings reads and writes.
+- DTOs and the settings-list enum are separated from the controller. Existing role scoping, tariff merge defaults, order review transitions and database collections remain unchanged.
+
+## Transport orders module boundaries
+
+- `transport-orders.ts` remains a compatibility barrel for organization administration and delivery services.
+- `transport-orders.constants.ts` owns urgency/category/zone options, zone/speed definitions and default tariffs.
+- `transport-orders.dto.ts` owns transport order, stop and zone tariff validation contracts.
+- `transport-orders.types.ts` owns the persisted zone tariff record contract.
+- `transport-orders-calculations.ts` owns route classification, OSRM distance caching, price calculation and eligible-carrier matching.
+- Existing tariff defaults, road-distance fallback, route classification, carrier service-area filtering and quote fields remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

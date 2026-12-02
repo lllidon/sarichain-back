@@ -1,5 +1,5 @@
 import { IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, Matches } from 'class-validator';
-import type { TrackingEventName } from './visitor-tracking.service';
+import type { TrackingEventName } from './visitor-tracking.constants';
 
 export class StartVisitorSessionDto {
   @IsUUID('4') visitorId!: string;

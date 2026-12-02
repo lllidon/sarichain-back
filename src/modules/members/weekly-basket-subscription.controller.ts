@@ -1,47 +1,12 @@
 import { Body, Controller, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AdminGuard } from '../auth/admin.guard';
 import { MarketplaceAccounts } from './marketplace-account.service';
-import { WeeklyBasketSubscriptionService, type WeeklySubscriptionInput } from './weekly-basket-subscription.service';
-
-class WeeklySubscriptionDto implements WeeklySubscriptionInput {
-  @IsIn(['daily', 'weekly', 'twice_weekly'])
-  frequency!: 'daily' | 'weekly' | 'twice_weekly';
-
-  @IsArray()
-  @ArrayMaxSize(2)
-  @IsInt({ each: true })
-  @Min(1, { each: true })
-  @Max(7, { each: true })
-  weekdays!: number[];
-
-  @IsString()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  deliveryTime!: string;
-
-  @IsString()
-  @MaxLength(80)
-  addressId!: string;
-
-  @IsIn(['economy', 'standard', 'express', 'urgent'])
-  deliveryMethod!: 'economy' | 'standard' | 'express' | 'urgent';
-
-  @IsIn(['morning', 'afternoon', 'evening'])
-  deliverySlot!: 'morning' | 'afternoon' | 'evening';
-}
-
-
-class WeeklyOccurrenceScheduleDto {
-  @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  deliveryDate!: string;
-
-  @IsString()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  deliveryTime!: string;
-}
+import { WeeklyBasketSubscriptionService } from './weekly-basket-subscription.service';
+import { WeeklySubscriptionDto } from './dto/weekly-subscription.dto';
+import { WeeklyOccurrenceScheduleDto } from './dto/weekly-occurrence-schedule.dto';
 
 @ApiTags('weekly-basket-subscription')
 @ApiBearerAuth()

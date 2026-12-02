@@ -8,6 +8,12 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import type { AccessRequest } from '../auth/access';
 import { MarketplaceAccounts } from '../members/marketplace-account.service';
 import { InspectionsService } from './inspections.service';
+import { SubmitInspectionApplicationDto } from './dto/submit-inspection-application.dto';
+import { SubmitInspectionRequestDto } from './dto/submit-inspection-request.dto';
+import { DecideInspectionAssignmentDto } from './dto/decide-inspection-assignment.dto';
+import { SubmitInspectionReportDto } from './dto/submit-inspection-report.dto';
+import { ReviewInspectionDto } from './dto/review-inspection.dto';
+import { UpdateInspectionPolicyDto } from './dto/update-inspection-policy.dto';
 
 @ApiTags('inspections')
 @ApiBearerAuth()
@@ -24,14 +30,14 @@ export class InspectionsController {
 
   @Post('applications')
   @Header('Cache-Control', 'private, no-store')
-  async apply(@Headers('authorization') authorization: string | undefined, @Body() input: Record<string, any>) {
+  async apply(@Headers('authorization') authorization: string | undefined, @Body() input: SubmitInspectionApplicationDto) {
     const member = await this.accounts.requireMember(authorization);
     return this.inspections.submitApplication(member._id, input);
   }
 
   @Post('requests')
   @Header('Cache-Control', 'private, no-store')
-  async request(@Headers('authorization') authorization: string | undefined, @Body() input: Record<string, any>) {
+  async request(@Headers('authorization') authorization: string | undefined, @Body() input: SubmitInspectionRequestDto) {
     const member = await this.accounts.requireMember(authorization);
     return this.inspections.submitRequest(member._id, input);
   }
@@ -46,7 +52,7 @@ export class InspectionsController {
   @Patch('assignments/:id/decision')
   @Header('Cache-Control', 'private, no-store')
   async decide(@Headers('authorization') authorization: string | undefined, @Param('id') id: string,
-    @Body() input: { decision?: string; availabilityIndex?: number }) {
+    @Body() input: DecideInspectionAssignmentDto) {
     const member = await this.accounts.requireMember(authorization);
     return this.inspections.decideAssignment(member._id, id, input.decision, input.availabilityIndex);
   }
@@ -55,7 +61,7 @@ export class InspectionsController {
   @Header('Cache-Control', 'private, no-store')
   @UseInterceptors(FilesInterceptor('photos', 8, { limits: { fileSize: 3 * 1024 * 1024, files: 8, fields: 12, fieldSize: 8192 } }))
   async report(@Headers('authorization') authorization: string | undefined, @Param('id') id: string,
-    @Body() input: Record<string, any>, @UploadedFiles() files: Array<{ buffer: Buffer; mimetype: string }>) {
+    @Body() input: SubmitInspectionReportDto, @UploadedFiles() files: Array<{ buffer: Buffer; mimetype: string }>) {
     const member = await this.accounts.requireMember(authorization);
     return this.inspections.submitReport(member._id, id, input, files || []);
   }
@@ -99,21 +105,21 @@ export class OrganizationInspectionsController {
   }
 
   @Patch('policy')
-  async savePolicy(@Req() request: AccessRequest, @Body() input: Record<string, any>) {
+  async savePolicy(@Req() request: AccessRequest, @Body() input: UpdateInspectionPolicyDto) {
     this.authorize(request);
     return this.inspections.savePolicy(input);
   }
 
   @Patch('applications/:memberId')
   async reviewApplication(@Req() request: AccessRequest, @Param('memberId') memberId: string,
-    @Body() input: { status?: string; note?: string }) {
+    @Body() input: ReviewInspectionDto) {
     this.authorize(request);
     return this.inspections.reviewApplication(memberId, input.status, input.note, request.userId);
   }
 
   @Patch('requests/:id/review')
   async reviewRequest(@Req() request: AccessRequest, @Param('id') id: string,
-    @Body() input: { status?: string; note?: string }) {
+    @Body() input: ReviewInspectionDto) {
     this.authorize(request);
     return this.inspections.reviewRequest(id, input.status, input.note, request.userId);
   }

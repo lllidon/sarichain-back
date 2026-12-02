@@ -43,7 +43,7 @@ export type LogisticsPolicy = {
   updatedAt?: Date;
 };
 
-type Point = { latitude: number; longitude: number; label?: string; province?: string; city?: string };
+type Point = { latitude: number; longitude: number; label?: string; title?: string; address?: string; province?: string; city?: string };
 type Cargo = {
   orderId: string;
   orderNumber: string;

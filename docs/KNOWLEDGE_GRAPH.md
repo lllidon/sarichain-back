@@ -191,6 +191,14 @@ flowchart TD
 - `WebDeliveryQuoteService` owns delivery options and basket quote requests.
 - Checkout request DTOs live under `src/modules/members/dto/`; existing order collections, accounting flow, workflow event names and HTTP routes remain unchanged.
 
+## Inventory workflow module boundaries
+
+- `InventoryWorkflowService` remains the stable facade used by order, seller and accounting workflows.
+- `InventoryStockQueryService` owns stock summaries, staging balances, movement history and order processing logs.
+- `InventoryReservationService` owns seller-stock reservation, staging warehouse balances and reservation release.
+- `InventoryAccountingPostingService` owns accounting confirmation and stock issue posting.
+- `InventoryWorkflowBaseService` centralizes existing collections, indexes and workflow log writes. Transaction boundaries, reservation IDs, outbox records and movement types remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

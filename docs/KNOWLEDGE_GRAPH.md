@@ -278,6 +278,15 @@ flowchart TD
 - `OrganizationSettingsService` owns branch/profile settings reads and writes.
 - DTOs and the settings-list enum are separated from the controller. Existing role scoping, tariff merge defaults, order review transitions and database collections remain unchanged.
 
+## Transport orders module boundaries
+
+- `transport-orders.ts` remains a compatibility barrel for organization administration and delivery services.
+- `transport-orders.constants.ts` owns urgency/category/zone options, zone/speed definitions and default tariffs.
+- `transport-orders.dto.ts` owns transport order, stop and zone tariff validation contracts.
+- `transport-orders.types.ts` owns the persisted zone tariff record contract.
+- `transport-orders-calculations.ts` owns route classification, OSRM distance caching, price calculation and eligible-carrier matching.
+- Existing tariff defaults, road-distance fallback, route classification, carrier service-area filtering and quote fields remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

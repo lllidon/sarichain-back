@@ -33,6 +33,11 @@ import { SellerFulfillmentController } from './seller-fulfillment.controller';
 import { SellerFulfillmentService } from './seller-fulfillment.service';
 import { MarketplaceDriverOrdersController } from './marketplace-driver-orders.controller';
 import { OrderSettlementService } from './order-settlement.service';
+import { WebOrderService } from './web-order.service';
+import { WebOrderCheckoutService } from './web-order-checkout.service';
+import { WebOrderPickupService } from './web-order-pickup.service';
+import { WebOrderQueryService } from './web-order-query.service';
+import { WebDeliveryQuoteService } from './web-delivery-quote.service';
 import { KarshaLedgerService } from './karsha-ledger.service';
 import { FinancialCoreService } from './financial-core.service';
 import { FinancialDepositService } from './financial-deposit.service';
@@ -45,7 +50,7 @@ import { WebFinancialController, AdminFinancialController, TestGatewayPageContro
 @Module({
   imports: [CartModule, ProductsModule, AuthModule, OrganizationModule, LocationsModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]), MongooseModule.forFeature(memberModels)],
   controllers: [WebFinancialController, AdminFinancialController, TestGatewayPageController, MembersController, MarketplaceAccountController, MarketplaceKarshaController, AccountUpgradesController, WebOrdersController, WebDeliveryController, SellerFulfillmentController, WebWorkspaceController, WebTransportOrdersController, MarketplaceDriverOrdersController, WebCartController, WebWeeklyBasketController, WebWeeklyBasketSubscriptionController, OrganizationWeeklyBasketsController, InventoryController],
-  providers: [FinancialCoreService, FinancialDepositService, FinancialWithdrawalService, FinancialAdminService, FinancialRateService, FinancialReconciliationService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, OrderSettlementService, WeeklyBasketSubscriptionService, WeeklyBasketManagementService, WeeklyBasketOccurrenceService, WeeklyBasketAdminService],
+  providers: [FinancialCoreService, FinancialDepositService, FinancialWithdrawalService, FinancialAdminService, FinancialRateService, FinancialReconciliationService, KarshaLedgerService, MembersService, AccessTokenGuard, AdminGuard, MarketplaceAccounts, MarketplaceMigration, OrderPersistenceService, InventoryWorkflowService, SellerFulfillmentService, OrderSettlementService, WebOrderService, WebOrderCheckoutService, WebOrderPickupService, WebOrderQueryService, WebDeliveryQuoteService, WeeklyBasketSubscriptionService, WeeklyBasketManagementService, WeeklyBasketOccurrenceService, WeeklyBasketAdminService],
   exports: [MarketplaceAccounts],
 })
 export class MembersModule {}

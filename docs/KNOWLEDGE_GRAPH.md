@@ -182,6 +182,15 @@ flowchart TD
 - `CatalogWriteCoordinator` preserves serialized writes and maps existing Mongo validation/duplicate-key outcomes.
 - Collection field allowlists and ObjectId conversion live in `catalog-write.constants.ts`; the existing `CatalogWriteDto`, product/category/brand models and public routes remain unchanged.
 
+## Web order module boundaries
+
+- `WebOrderService` remains the stable facade for existing customer order routes.
+- `WebOrderQueryService` owns customer order list and detail reads.
+- `WebOrderPickupService` owns customer confirmation of farm pickup and the related settlement/workflow events.
+- `WebOrderCheckoutService` owns cart validation, product-offer selection, delivery quote validation, Karsha debit, order persistence/refund and visitor event recording.
+- `WebDeliveryQuoteService` owns delivery options and basket quote requests.
+- Checkout request DTOs live under `src/modules/members/dto/`; existing order collections, accounting flow, workflow event names and HTTP routes remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

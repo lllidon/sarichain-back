@@ -242,6 +242,15 @@ flowchart TD
 - `MembersBaseService` centralizes member model selection, shared audit writes and existing model/service dependencies.
 - Member DTOs, role/group definitions and phone normalization remain the existing contracts; account permissions, branch scoping, review rules and audit behavior are preserved.
 
+## Web delivery module boundaries
+
+- `web-delivery.ts` remains a compatibility barrel for existing checkout and quote callers.
+- `web-delivery.constants.ts` owns delivery methods, slots, timing policies and the Tehran date formatter.
+- `web-delivery.types.ts` owns basket shipping, delivery point, quote and legacy option contracts.
+- `web-delivery-calculations.ts` owns date, stop and money-rounding helpers.
+- `web-delivery-quote.ts` owns self-pickup options, basket quote calculation, legacy options and final delivery resolution.
+- Existing transport tariffs, route selection, refrigeration/fragile handling, fallback dimensions and quote response fields remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

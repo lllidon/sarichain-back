@@ -99,9 +99,7 @@ export class LogisticsEngineService implements OnModuleInit {
       { status: 'offered', expiresAt: { $gt: new Date() } }, { projection: { orderIds: 1 } },
     ).toArray();
     const batchedOrderIds = new Set(activeShipments.flatMap(shipment => shipment.orderIds ?? []));
-    const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
-    const vehicle = await this.vehicles.findOne({ memberId: driverId });
-    const type = String((vehicle ?? member?.vehicle)?.type ?? '') as LogisticsVehicleType;
+    const type = await this.vehicleMatcher.getDriverVehicleType(driverId) as LogisticsVehicleType;
     const rule = policy.vehicleRules[type];
     if (!rule?.allowSingleOrder) return output;
     for (const order of rows) {

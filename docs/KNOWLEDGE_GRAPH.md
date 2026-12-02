@@ -208,6 +208,14 @@ flowchart TD
 - `KarshaLedgerQueryService` owns wallet summaries, member transaction history and administrative ledger queries.
 - `KarshaLedgerBaseService` centralizes existing collections, journal synchronization, journal posting and optional transaction handling. Existing ledger IDs, idempotency keys, decay policy and financial journal contracts remain unchanged.
 
+## Store orders module boundaries
+
+- `StoreOrdersController` only handles route binding, authentication context and DTO input.
+- `StoreOrdersService` is the stable facade for store-order administration.
+- `StoreOrdersQueryService` owns board configuration reads, filtered order lists and order detail projections.
+- `StoreOrdersCommandService` owns board configuration updates, status restrictions, financial refunds and order administration mutations.
+- Status definitions, board defaults and Karsha minor-unit conversion live in `store-orders.constants.ts`; the existing order collections, status workflow, refund idempotency keys and routes remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

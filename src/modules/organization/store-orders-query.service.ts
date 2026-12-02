@@ -1,0 +1,114 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection, Types } from 'mongoose';
+import { DEFAULT_BOARD_CONFIG, fromMinor, STATUSES } from './store-orders.constants';
+
+@Injectable()
+export class StoreOrdersQueryService {
+  constructor(@InjectConnection() private readonly connection: Connection) {}
+  private get db() { return this.connection.db!; }
+
+  async getBoardConfig() {
+    const stored = await this.db.collection<any>('storeOrderBoardSettings').findOne({ _id: 'default' });
+    const config = stored?.config ?? DEFAULT_BOARD_CONFIG;
+    const configuredColumns = config.columns ?? DEFAULT_BOARD_CONFIG.columns;
+    const coveredStatuses = new Set(configuredColumns.flatMap((column: any) => column.statuses ?? []));
+    const configuredIds = new Set(configuredColumns.map((column: any) => column.id));
+    const missingColumns = DEFAULT_BOARD_CONFIG.columns
+      .filter(column => !configuredIds.has(column.id) && column.statuses.some(status => !coveredStatuses.has(status)));
+    return {
+      columns: [...configuredColumns, ...missingColumns].map((column: any) => ({
+        ...column,
+        actions: (column.actions ?? []).filter((action: any) => action.type === 'print' ||
+          (action.type === 'status' && action.targetStatus === 'cancelled')),
+      })),
+    };
+  }
+
+  async list(query: Record<string, unknown>) {
+    // Read query values as raw strings. This keeps the list filter independent of
+    // enum/primitive query pipes configured elsewhere in the application.
+    const pageRaw = typeof query.page === 'string' ? query.page : '1';
+    const limitRaw = typeof query.limit === 'string' ? query.limit : '20';
+    const status = typeof query.status === 'string' ? query.status : 'all';
+    const search = typeof query.search === 'string' ? query.search : '';
+    const page = Math.max(1, Math.min(10000, Number(pageRaw) || 1));
+    const limit = Math.max(1, Math.min(100, Number(limitRaw) || 20));
+    const validStatus = ['all', 'current', ...STATUSES] as string[];
+    if (!validStatus.includes(status)) throw new BadRequestException('فیلتر وضعیت معتبر نیست.');
+    const escaped = [...search.trim()].map(char => '.^$*+?()[]{}|\\'.includes(char) ? '\\' + char : char).join('');
+    const regex = escaped ? new RegExp(escaped, 'i') : undefined;
+    const filter: Record<string, any> = { status: { $ne: 'creating' } };
+    if (status === 'current') filter.status = { $in: ['pending', 'confirmed', 'processing', 'shipped'] };
+    else if (status !== 'all') filter.status = status;
+    if (regex) {
+      const matchedMembers = await this.db.collection<any>('members').find(
+        { $or: [{ fullName: regex }, { phone: regex }, { organization: regex }] },
+        { projection: { _id: 1 } },
+      ).toArray();
+      filter.$or = [{ orderNumber: regex }, { memberId: { $in: matchedMembers.map(member => member._id) } },
+        { 'customer.fullName': regex }, { 'customer.phone': regex }];
+    }
+    const orders = this.db.collection<any>('orders');
+    const allFilter = { status: { $ne: 'creating' } };
+    const [items, total, grouped] = await Promise.all([
+      orders.find(filter, { projection: { signature: 0 } }).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      orders.countDocuments(filter),
+      orders.aggregate([{ $match: allFilter }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
+    ]);
+    const counts = grouped.reduce((out, row) => { out[row._id] = row.count; return out; }, {} as Record<string, number>);
+    const ids = items.map(order => String(order._id));
+    const [lines, members] = await Promise.all([
+      ids.length ? this.db.collection<any>('orderItems').find({ orderId: { $in: ids } }).sort({ orderId: 1, lineNumber: 1 }).toArray() : [],
+      items.length ? this.db.collection<any>('members').find({ _id: { $in: items.map(order => order.memberId).filter(Boolean) } }, { projection: { fullName: 1, phone: 1, organization: 1 } }).toArray() : [],
+    ]);
+    const productIds = [...new Set(lines.map(line => String(line.productId)).filter(id => Types.ObjectId.isValid(id)))];
+    const products = productIds.length ? await this.db.collection<any>('products').find(
+      { _id: { $in: productIds.map(id => new Types.ObjectId(id)) } },
+      { projection: { imageUrl: 1, thumbnailUrl: 1, gallery: 1, sku: 1 } },
+    ).toArray() : [];
+    const productMap = new Map(products.map(product => [String(product._id), product]));
+    const memberMap = new Map(members.map(member => [String(member._id), member]));
+    const linesByOrder = new Map<string, any[]>();
+    for (const line of lines) {
+      const list = linesByOrder.get(String(line.orderId)) ?? [];
+      const product = productMap.get(String(line.productId));
+      list.push({ ...line, image: product?.thumbnailUrl || product?.imageUrl || product?.gallery?.[0] || null, sku: product?.sku || null, unitPrice: { min: fromMinor(line.unitPrice?.min), max: fromMinor(line.unitPrice?.max) },
+        lineSubtotal: { min: fromMinor(line.lineSubtotal?.min), max: fromMinor(line.lineSubtotal?.max) } });
+      linesByOrder.set(String(line.orderId), list);
+    }
+    return {
+      items: items.map(order => ({ ...order, customer: memberMap.get(String(order.memberId)) ?? order.customer ?? null,
+        total: fromMinor(order.total), subtotal: { min: fromMinor(order.subtotal?.min), max: fromMinor(order.subtotal?.max) },
+        price: { min: fromMinor(order.price?.min), max: fromMinor(order.price?.max) },
+        items: linesByOrder.get(String(order._id)) ?? [] })),
+      counts: { current: ['pending','confirmed','processing','shipped'].reduce((sum, key) => sum + (counts[key] || 0), 0),
+        completed: counts.completed || 0, returned: counts.returned || 0, cancelled: counts.cancelled || counts.canceled || 0, total: Object.values(counts).reduce((a: number,b: any) => a + b, 0) },
+      total, page, limit,
+    };
+  }
+
+  async detail(id: string) {
+    const order = await this.db.collection<any>('orders').findOne({ _id: id, status: { $ne: 'creating' } }, { projection: { signature: 0 } });
+    if (!order) throw new NotFoundException('سفارش پیدا نشد.');
+    const [items, meta, events, member] = await Promise.all([
+      this.db.collection<any>('orderItems').find({ orderId: id }).sort({ lineNumber: 1 }).toArray(),
+      this.db.collection<any>('orderMeta').findOne({ _id: id }),
+      this.db.collection<any>('orderEvents').find({ orderId: id }).sort({ occurredAt: 1 }).toArray(),
+      order.memberId ? this.db.collection<any>('members').findOne({ _id: order.memberId }, { projection: { fullName: 1, phone: 1, organization: 1, deliveryAddresses: 1 } }) : null,
+    ]);
+    const productIds = [...new Set(items.map(item => String(item.productId)).filter(id => Types.ObjectId.isValid(id)))];
+    const products = productIds.length ? await this.db.collection<any>('products').find(
+      { _id: { $in: productIds.map(id => new Types.ObjectId(id)) } },
+      { projection: { imageUrl: 1, thumbnailUrl: 1, gallery: 1, sku: 1 } },
+    ).toArray() : [];
+    const productMap = new Map(products.map(product => [String(product._id), product]));
+    const normalizedMeta = meta ? { ...meta, shipping: meta.shipping ? { ...meta.shipping, fee: fromMinor(meta.shipping.fee) } : meta.shipping } : meta;
+    return { ...order, customer: member ?? order.customer ?? null, total: fromMinor(order.total),
+      subtotal: { min: fromMinor(order.subtotal?.min), max: fromMinor(order.subtotal?.max) },
+      price: { min: fromMinor(order.price?.min), max: fromMinor(order.price?.max) },
+      items: items.map(item => { const product = productMap.get(String(item.productId)); return { ...item, image: product?.thumbnailUrl || product?.imageUrl || product?.gallery?.[0] || null, sku: product?.sku || null, unitPrice: { min: fromMinor(item.unitPrice?.min), max: fromMinor(item.unitPrice?.max) },
+        lineSubtotal: { min: fromMinor(item.lineSubtotal?.min), max: fromMinor(item.lineSubtotal?.max) } }; }),
+      meta: normalizedMeta, events };
+  }
+}

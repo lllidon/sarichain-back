@@ -5,6 +5,9 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AdminGuard } from '../auth/admin.guard';
 import { OrganizationController } from './organization.controller';
 import { StoreOrdersController } from './store-orders.controller';
+import { StoreOrdersService } from './store-orders.service';
+import { StoreOrdersQueryService } from './store-orders-query.service';
+import { StoreOrdersCommandService } from './store-orders-command.service';
 import { OrganizationKarshaController } from './organization-karsha.controller';
 import { KarshaLedgerService } from '../members/karsha-ledger.service';
 import { organizationModels } from './organization.schemas';
@@ -13,7 +16,7 @@ import { organizationModels } from './organization.schemas';
   imports: [AuthModule, MongooseModule.forFeature(organizationModels)],
   // Register the static store-orders routes before OrganizationController's dynamic :list routes.
   controllers: [StoreOrdersController, OrganizationKarshaController, OrganizationController],
-  providers: [AccessTokenGuard, AdminGuard, KarshaLedgerService],
+  providers: [StoreOrdersService, StoreOrdersQueryService, StoreOrdersCommandService, AccessTokenGuard, AdminGuard, KarshaLedgerService],
   exports: [MongooseModule, KarshaLedgerService],
 })
 export class OrganizationModule {}

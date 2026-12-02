@@ -1,3 +1,5 @@
+import type { DeliveryPoint } from './web-delivery';
+
 export type CheckoutRequestLine = {
   productId: string;
   quantity: number;
@@ -7,7 +9,17 @@ export type CheckoutRequestLine = {
 
 export type CheckoutRequestContext = {
   request: CheckoutRequestLine[];
-  requestedDelivery?: Record<string, any>;
+  requestedDelivery?: {
+    method: string;
+    dispatchDate: string;
+    slot: string;
+    addressId?: string;
+    addressSnapshot?: Record<string, unknown>;
+    destination?: DeliveryPoint;
+    quotedFee?: number;
+    quotedRouteMode?: 'direct' | 'hub' | 'self_pickup';
+    quotedDistanceKm?: number;
+  };
   signature: string;
   fromCart: boolean;
   id: string;

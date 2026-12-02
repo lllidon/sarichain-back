@@ -125,10 +125,10 @@ export class InspectionAdminService extends InspectionsBaseService {
   }
 
   async savePolicy(input: UpdateInspectionPolicyDto) {
-    const fields = ['baseKarsha', 'perHectareKarsha', 'perThousandKgKarsha', 'maxActiveAssignments', 'boardLimit', 'offerMinutes'];
-    const numeric = Object.fromEntries(fields.map(key => [key, Number(input[key])]));
-    const types = ['orchard', 'farmland', 'greenhouse', 'nursery'];
-    const typeMultipliers = Object.fromEntries(types.map(key => [key, Number(input.typeMultipliers?.[key])]));
+    const fields = ['baseKarsha', 'perHectareKarsha', 'perThousandKgKarsha', 'maxActiveAssignments', 'boardLimit', 'offerMinutes'] as const;
+    const numeric = Object.fromEntries(fields.map(key => [key, Number(input[key])])) as Record<typeof fields[number], number>;
+    const types = ['orchard', 'farmland', 'greenhouse', 'nursery'] as const;
+    const typeMultipliers = Object.fromEntries(types.map(key => [key, Number(input.typeMultipliers[key])])) as Record<typeof types[number], number>;
     const valid = Number.isFinite(numeric.baseKarsha) && numeric.baseKarsha > 0 && numeric.baseKarsha <= 100000 &&
       Number.isFinite(numeric.perHectareKarsha) && numeric.perHectareKarsha >= 0 && numeric.perHectareKarsha <= 100000 &&
       Number.isFinite(numeric.perThousandKgKarsha) && numeric.perThousandKgKarsha >= 0 && numeric.perThousandKgKarsha <= 100000 &&

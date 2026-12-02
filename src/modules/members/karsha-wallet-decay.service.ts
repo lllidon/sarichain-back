@@ -18,7 +18,7 @@ export class KarshaWalletDecayService extends KarshaLedgerBaseService {
       const due = await this.lots.findOne({ memberId, status: 'active', remainingAmount: { $gt: 0 }, nextDecayAt: { $lte: now } },
         { sort: { nextDecayAt: 1, createdAt: 1 } });
       if (!due) break;
-      const policy = await this.readPolicy();
+      const policy = await this.policyService.readPolicy();
       await this.inTransaction(async session => {
         const lot = await this.lots.findOne({ _id: due._id, status: 'active', nextDecayAt: { $lte: now } }, { session });
         if (!lot) return;
@@ -52,7 +52,7 @@ export class KarshaWalletDecayService extends KarshaLedgerBaseService {
   async ensureLegacyLot(memberId: Types.ObjectId) {
     const current = await this.members.findOne({ _id: memberId }, { projection: { karshaBalance: 1 } });
     if (!current || Number(current.karshaBalance ?? 0) <= 0) return;
-    const policy = await this.readPolicy();
+    const policy = await this.policyService.readPolicy();
     try {
       await this.inTransaction(async session => {
       const member = await this.members.findOne({ _id: memberId }, { session });

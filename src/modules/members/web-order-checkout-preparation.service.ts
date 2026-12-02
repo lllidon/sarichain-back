@@ -25,7 +25,7 @@ export class WebOrderCheckoutPreparationService {
       ...(offerId && { offerId: offerId.toLowerCase() }),
     }));
     const savedAddress = input.delivery?.addressId
-      ? member.deliveryAddresses?.find(address => address.id === input.delivery!.addressId) : undefined;
+      ? member.deliveryAddresses?.find((address: any) => address.id === input.delivery!.addressId) : undefined;
     if (input.delivery?.addressId && (!savedAddress || savedAddress.latitude == null || savedAddress.longitude == null)) {
       throw new BadRequestException('نشانی انتخاب‌شده معتبر نیست یا موقعیت جغرافیایی آن ثبت نشده است. از تنظیمات نشانی‌ها موقعیت را مشخص کنید.');
     }

@@ -6,6 +6,7 @@ export class StoreOrderUpdateDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(100000000) total?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(100000000) shippingFee?: number;
   @IsOptional() @IsString() @MaxLength(80) trackingCode?: string;
+  @IsOptional() @IsString() @MaxLength(1000) adminNote?: string;
 }
 
 export class SaveStoreOrderBoardConfigDto {

@@ -3,7 +3,7 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types, isObjectIdOrHexString } from 'mongoose';
 import { cleanText, distanceKm, validCoordinates } from './inspections.calculations';
 import { InspectionsBaseService } from './inspections.base';
-import { specialties } from './inspections.constants';
+import { activeAssignmentStates, specialties } from './inspections.constants';
 import { SubmitInspectionApplicationDto } from './dto/submit-inspection-application.dto';
 
 @Injectable()

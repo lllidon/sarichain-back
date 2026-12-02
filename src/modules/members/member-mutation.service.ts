@@ -10,7 +10,7 @@ import { User } from '../auth/schemas/user.schema';
 import { MemberDto } from './member.dto';
 import { MarketplaceMember, MemberPhone } from './member.schemas';
 import { MemberGroup, memberTypes, needsSpecialistReview } from './member-types';
-import { MembersBaseService } from './members.base';
+import { MembersBaseService, duplicate, MemberRecord } from './members.base';
 
 @Injectable()
 export class MemberMutationService extends MembersBaseService {

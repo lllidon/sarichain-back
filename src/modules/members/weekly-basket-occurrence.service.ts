@@ -4,10 +4,14 @@ import { Connection, Types } from 'mongoose';
 import { CANCELLATION_LEAD_MS, MINIMUM_LEAD_MS } from './weekly-basket.constants';
 import { zonedDateTime } from './weekly-basket-schedule';
 import { WeeklyBasketBaseService } from './weekly-basket.base';
+import { WeeklyBasketManagementService } from './weekly-basket-management.service';
 
 @Injectable()
 export class WeeklyBasketOccurrenceService extends WeeklyBasketBaseService {
-  constructor(@InjectConnection() connection: Connection) { super(connection); }
+  constructor(
+    @InjectConnection() connection: Connection,
+    private readonly management: WeeklyBasketManagementService,
+  ) { super(connection); }
 
   async cancelOccurrence(memberId: Types.ObjectId, occurrenceId: string) {
     await this.ensureIndexes();
@@ -31,7 +35,7 @@ export class WeeklyBasketOccurrenceService extends WeeklyBasketBaseService {
     await this.subscriptions.updateOne({ _id: occurrence.subscriptionId }, {
       $set: { nextDeliveryAt: next?.deliveryAt ?? null, updatedAt: now },
     });
-    return this.read(memberId);
+    return this.management.read(memberId);
   }
 
 

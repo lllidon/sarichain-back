@@ -4,7 +4,7 @@ import { Connection, Types } from 'mongoose';
 import { KarshaLedgerBaseService } from './karsha-ledger.base';
 import { KarshaLedgerPolicyService } from './karsha-ledger-policy.service';
 import { KarshaWalletDecayService } from './karsha-wallet-decay.service';
-import { duplicateKey, PRECISION, roundKarsha } from './karsha-ledger.constants';
+import { addMonthiversary, duplicateKey, PRECISION, roundKarsha } from './karsha-ledger.constants';
 import { KarshaCreditOptions, KarshaDebitOptions, KarshaEscrowTransferOptions } from './karsha-ledger.types';
 
 @Injectable()

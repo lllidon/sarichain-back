@@ -5,10 +5,11 @@ import type { AccessContext } from '../auth/access';
 import { LocationsService } from '../locations/locations.service';
 import { Branch, Profile } from '../organization/organization.schemas';
 import { User } from '../auth/schemas/user.schema';
+import { normalizePhone } from '../auth/phone';
 import { CatalogQueryDto } from '../catalog/catalog-query.dto';
 import { MarketplaceMember, MemberPhone } from './member.schemas';
 import { MemberGroup } from './member-types';
-import { MembersBaseService } from './members.base';
+import { MembersBaseService, externalRoleFilter } from './members.base';
 import { MemberMutationService } from './member-mutation.service';
 
 @Injectable()

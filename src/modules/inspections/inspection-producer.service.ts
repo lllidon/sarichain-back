@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { Connection, Types } from 'mongoose';
-import { distanceKm, validProductionLocation } from './inspections.calculations';
+import { Connection, Types, isObjectIdOrHexString } from 'mongoose';
+import { cleanText, distanceKm, validCoordinates, validProductionLocation } from './inspections.calculations';
 import { InspectionsBaseService } from './inspections.base';
+import { activeAssignmentStates, locationTypes } from './inspections.constants';
+import { ProductionLocation } from './inspections.types';
 import { SubmitInspectionRequestDto } from './dto/submit-inspection-request.dto';
 
 @Injectable()
@@ -94,8 +96,8 @@ export class InspectionProducerService extends InspectionsBaseService {
         slot.date < new Date().toISOString().slice(0, 10))) {
       throw new BadRequestException('حداقل یک بازه بازدید معتبر در آینده ثبت کنید.');
     }
-    const expectedProductionKg = input.expectedProductionKg === '' || input.expectedProductionKg == null ? null : Number(input.expectedProductionKg);
-    const previousProductionKg = input.previousProductionKg === '' || input.previousProductionKg == null ? null : Number(input.previousProductionKg);
+    const expectedProductionKg = input.expectedProductionKg == null ? null : Number(input.expectedProductionKg);
+    const previousProductionKg = input.previousProductionKg == null ? null : Number(input.previousProductionKg);
     for (const value of [expectedProductionKg, previousProductionKg]) {
       if (value !== null && (!Number.isFinite(value) || value < 0 || value > 1_000_000_000)) {
         throw new BadRequestException('حجم تولید باید صفر یا عددی مثبت بر حسب کیلوگرم باشد.');

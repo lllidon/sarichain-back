@@ -36,7 +36,7 @@ export class InspectionReportService extends InspectionsBaseService {
       pesticideAssessment: cleanText(body.pesticideAssessment, 1500),
       fertilizerAssessment: cleanText(body.fertilizerAssessment, 1500),
       recommendations: cleanText(body.recommendations, 2000),
-      estimatedYieldKg: body.estimatedYieldKg === '' || body.estimatedYieldKg == null ? null : Number(body.estimatedYieldKg),
+      estimatedYieldKg: body.estimatedYieldKg == null ? null : Number(body.estimatedYieldKg),
       status: 'pending_review', createdAt: new Date(),
     };
     if (report.estimatedYieldKg !== null && (!Number.isFinite(report.estimatedYieldKg) || report.estimatedYieldKg < 0 || report.estimatedYieldKg > 1_000_000_000)) {

@@ -6,13 +6,13 @@ import { User } from '../auth/schemas/user.schema';
 import { MarketplaceMember, MemberPhone } from './member.schemas';
 import { MemberGroup } from './member-types';
 
-type MemberRecord = User | MarketplaceMember;
-const externalRoleFilter = {
+export type MemberRecord = User | MarketplaceMember;
+export const externalRoleFilter = {
   [MemberGroup.Customers]: { customerType: { $exists: true } },
   [MemberGroup.Producers]: { producerType: { $exists: true, $ne: '' } },
   [MemberGroup.Services]: { 'serviceTypes.0': { $exists: true } },
 };
-const duplicate = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
+export const duplicate = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
 
 export abstract class MembersBaseService {
   protected readonly models: Record<MemberGroup, Model<MemberRecord>>;

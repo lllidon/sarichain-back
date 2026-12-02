@@ -123,4 +123,5 @@ export class StoreOrdersCommandService {
         occurredAt: now, payload: { source: 'admin-panel' }, schemaVersion: 1 });
     }
     return this.queries.detail(id);
+  }
 }

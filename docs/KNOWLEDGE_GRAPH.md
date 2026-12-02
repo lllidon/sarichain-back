@@ -173,6 +173,15 @@ flowchart TD
 - `VisitorTrackingBaseService` centralizes the existing tracking collections; allowlisted property sanitization, path handling and user-agent summaries live in `visitor-tracking.utils.ts`.
 - Event names and request types live in `visitor-tracking.constants.ts` and `visitor-tracking.types.ts`. Existing retention periods, indexes, guest/member identity rules and tracking contracts remain unchanged.
 
+## Catalog write module boundaries
+
+- `CatalogWriteService` remains the stable facade used by `CatalogController`.
+- `CatalogTagWriteService` owns tag creation and normalization.
+- `CatalogEntryWriteService` owns brand/category/product create and update rules.
+- `CatalogDeleteService` owns relationship-aware deletion checks.
+- `CatalogWriteCoordinator` preserves serialized writes and maps existing Mongo validation/duplicate-key outcomes.
+- Collection field allowlists and ObjectId conversion live in `catalog-write.constants.ts`; the existing `CatalogWriteDto`, product/category/brand models and public routes remain unchanged.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

@@ -3,13 +3,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InjectConnection } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { Connection, Types } from 'mongoose';
-import { IsIn, IsString, Matches } from 'class-validator';
+import { AcceptLogisticsShipmentDto } from './dto/accept-logistics-shipment.dto';
+import { UpdateLogisticsPolicyDto } from './dto/update-logistics-policy.dto';
 import { LogisticsEngineService } from './logistics-engine.service';
-
-class AcceptLogisticsShipmentDto {
-  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) loadingDate!: string;
-  @IsIn(['morning', 'afternoon', 'evening']) loadingSlot!: string;
-}
 
 @ApiTags('logistics')
 @ApiBearerAuth()
@@ -79,7 +75,7 @@ export class LogisticsController {
   }
 
   @Patch('admin/policy')
-  async updatePolicy(@Headers('authorization') authorization: string | undefined, @Body() input: Record<string, any>) {
+  async updatePolicy(@Headers('authorization') authorization: string | undefined, @Body() input: UpdateLogisticsPolicyDto) {
     const actor = await this.requireManagement(authorization);
     this.logger.log('Logistics policy update requested by ' + String(actor._id));
     return this.engine.updatePolicy(input);

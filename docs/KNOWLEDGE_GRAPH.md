@@ -142,6 +142,16 @@ flowchart TD
 - Web ingestion endpoints: `POST /web/tracking/session/start`, `POST /web/tracking/events`, and `POST /web/tracking/session/end`. Management-only reads: `GET /tracking/visitors`, `/tracking/sessions`, `/tracking/events`, and `/tracking/audit`; they require `AccessTokenGuard` and `AdminGuard` (management role).
 - Event DTOs are allowlisted/versioned and require UUID `eventId`; a unique event index makes retries idempotent. Session IDs are also idempotent. Do not add campaign execution, scoring, offers or messaging to this phase.
 
+## Logistics module boundaries
+
+- `LogisticsEngineService` coordinates batching, driver offers, shipment lifecycle and worker-facing operations. Keep its public methods stable for the controller, worker and other backend modules.
+- `LogisticsPolicyService` owns the default policy, policy persistence and policy update rules. Policy DTOs live under `src/modules/logistics/dto/`.
+- `LogisticsCargoService` maps persisted orders and order items into the internal cargo model. It reads the existing `orders`, `orderItems` and `products` collections without changing their document contracts.
+- `LogisticsVehicleMatcherService` evaluates driver approval, service area, vehicle capabilities and capacity.
+- `LogisticsBatchService` creates consolidated shipment documents and records shipment-created events. Driver cost allocation is isolated in `calculations/driver-cost-allocation.ts`.
+- Pure logistics calculations (money rounding, coordinate validation, distance and text normalization) belong in `calculations/logistics-calculations.ts`.
+- This modularization does not rename collections, change MongoDB schemas, alter logistics policy defaults, or change the existing `/logistics` routes.
+
 ## API consumers
 - `sarichain-panel`: `/auth`, `/catalog`, `/members`, `/directory`, `/locations`, `/organization`, inventory and transport endpoints.
 - `sarichain-web`: public `/web/products`, `/web/categories`, `/web/brands`; authenticated `/web/login`, profile, orders, delivery, workspace, transport and location endpoints.

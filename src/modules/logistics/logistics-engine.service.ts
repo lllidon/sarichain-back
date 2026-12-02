@@ -1,125 +1,39 @@
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
-import { createHash, randomUUID } from 'node:crypto';
-
-export type LogisticsVehicleType = 'motorcycle' | 'car' | 'pickup' | 'van' | 'truckette' | 'truck';
-type VehicleRule = {
-  allowSingleOrder: boolean;
-  allowConsolidated: boolean;
-  supportsRefrigeration: boolean;
-  supportsFragile: boolean;
-  minBillableWeightKg: number;
-  minFillRatio: number;
-  maxStops: number;
-  defaultCapacityM3: number;
-  singleFallbackAfterMinutes: number;
-};
-export type LogisticsPolicy = {
-  _id: 'default';
-  enabled: boolean;
-  version: number;
-  vehicleRules: Record<LogisticsVehicleType, VehicleRule>;
-  interprovincial: { enabled: boolean; minOrders: number; minWeightKg: number; minVolumeM3: number; maxWaitHours: number };
-  aggregation: {
-    enabled: boolean;
-    scanIntervalSeconds: number;
-    minOrders: number;
-    maxOrders: number;
-    pickupRadiusKm: number;
-    destinationRadiusKm: number;
-    maxOfferMinutes: number;
-    minSavingsKar: number;
-    driverCostRatio: number;
-    maxPickupStops: number;
-    maxDropoffStops: number;
-  };
-  financial: {
-    currency: 'KAR';
-    precision: number;
-    savingsRecipient: 'platform';
-    allocationBasis: 'chargeable_weight';
-  };
-  updatedAt?: Date;
-};
-
-type Point = { latitude: number; longitude: number; label?: string; title?: string; address?: string; province?: string; city?: string };
-type Cargo = {
-  orderId: string;
-  orderNumber: string;
-  weightKg: number;
-  volumeM3: number;
-  billableWeightKg: number;
-  refrigerated: boolean;
-  fragile: boolean;
-  temperatureBand: string;
-  pickups: Point[];
-  destination: Point;
-  dropoffCount?: number;
-  deliveryFeeKar: number;
-  createdAt: Date;
-  deadline?: Date;
-  pickupText: string;
-  destinationText: string;
-  originProvince: string;
-  destinationProvince: string;
-};
-type VehicleMatch = {
-  vehicleType: LogisticsVehicleType;
-  model: string;
-  capacityKg: number;
-  capacityM3: number;
-  plate?: string;
-};
-
-const DEFAULT_POLICY: LogisticsPolicy = {
-  _id: 'default',
-  enabled: true,
-  version: 1,
-  vehicleRules: {
-    motorcycle: { allowSingleOrder: true, allowConsolidated: false, supportsRefrigeration: false, supportsFragile: false, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 2, defaultCapacityM3: 0.08, singleFallbackAfterMinutes: 0 },
-    car: { allowSingleOrder: true, allowConsolidated: false, supportsRefrigeration: false, supportsFragile: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 2, defaultCapacityM3: 0.6, singleFallbackAfterMinutes: 0 },
-    pickup: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: false, supportsFragile: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 12, defaultCapacityM3: 3, singleFallbackAfterMinutes: 30 },
-    van: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 0, minFillRatio: 0, maxStops: 14, defaultCapacityM3: 6, singleFallbackAfterMinutes: 30 },
-    truckette: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 250, minFillRatio: 0.15, maxStops: 20, defaultCapacityM3: 12, singleFallbackAfterMinutes: 60 },
-    truck: { allowSingleOrder: true, allowConsolidated: true, supportsRefrigeration: true, supportsFragile: true, minBillableWeightKg: 1000, minFillRatio: 0.2, maxStops: 30, defaultCapacityM3: 30, singleFallbackAfterMinutes: 60 },
-  },
-  interprovincial: { enabled: true, minOrders: 2, minWeightKg: 500, minVolumeM3: 2, maxWaitHours: 24 },
-  aggregation: {
-    enabled: true, scanIntervalSeconds: 60, minOrders: 2, maxOrders: 10,
-    pickupRadiusKm: 15, destinationRadiusKm: 30, maxOfferMinutes: 20,
-    minSavingsKar: 0.1, driverCostRatio: 0.8, maxPickupStops: 10, maxDropoffStops: 10,
-  },
-  financial: { currency: 'KAR', precision: 6, savingsRecipient: 'platform', allocationBasis: 'chargeable_weight' },
-};
-
-const roundKar = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
-const toMinor = (value: number) => Math.round(value * 1_000_000);
-const fromMinor = (value: number) => value / 1_000_000;
-const validPoint = (value: any): value is Point =>
-  Number.isFinite(value?.latitude) && Math.abs(value.latitude) <= 90 &&
-  Number.isFinite(value?.longitude) && Math.abs(value.longitude) <= 180;
-const distanceKm = (a: Point, b: Point) => {
-  const rad = (v: number) => v * Math.PI / 180;
-  const dLat = rad(b.latitude - a.latitude), dLon = rad(b.longitude - a.longitude);
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-};
-const textOf = (value: unknown) => typeof value === 'string' ? value.trim().toLocaleLowerCase('fa-IR') : '';
-const normalizeCargoText = (value: string) => value.replace(/^(?:استان|شهرستان|شهر)\s+/, '').replace(/\s+/g, ' ');
+import { randomUUID } from 'node:crypto';
+import { LogisticsBatchService } from './logistics-batch.service';
+import { LogisticsCargoService } from './logistics-cargo.service';
+import { LogisticsPolicyService } from './logistics-policy.service';
+import { LogisticsVehicleMatcherService } from './logistics-vehicle-matcher.service';
+import { distanceKm, roundKar } from './calculations/logistics-calculations';
+import { UpdateLogisticsPolicyDto } from './dto/update-logistics-policy.dto';
+import { Cargo, LogisticsPolicy, LogisticsVehicleType } from './logistics.types';
 
 @Injectable()
 export class LogisticsEngineService implements OnModuleInit {
   private readonly logger = new Logger(LogisticsEngineService.name);
   private readonly workerId = randomUUID();
 
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly policyService: LogisticsPolicyService,
+    private readonly cargoService: LogisticsCargoService,
+    private readonly vehicleMatcher: LogisticsVehicleMatcherService,
+    private readonly batchService: LogisticsBatchService,
+  ) {}
+
+  async getPolicy(): Promise<LogisticsPolicy> {
+    return this.policyService.getPolicy();
+  }
+
+  async updatePolicy(input: UpdateLogisticsPolicyDto): Promise<LogisticsPolicy> {
+    return this.policyService.updatePolicy(input);
+  }
 
   private get db() { return this.connection.db!; }
   private get orders() { return this.db.collection<any>('orders'); }
   private get shipments() { return this.db.collection<any>('logistics_shipments'); }
-  private get members() { return this.db.collection<any>('members'); }
-  private get vehicles() { return this.db.collection<any>('member_vehicles'); }
 
   async onModuleInit() {
     await this.ensureIndexes();
@@ -137,219 +51,6 @@ export class LogisticsEngineService implements OnModuleInit {
       this.db.collection<any>('logistics_order_locks').createIndex({ shipmentId: 1 }, { name: 'ix_logistics_order_locks_shipment' }),
       this.db.collection<any>('logistics_events').createIndex({ shipmentId: 1, occurredAt: 1 }, { name: 'ix_logistics_events_timeline' }),
     ]);
-  }
-
-  async getPolicy(): Promise<LogisticsPolicy> {
-    await this.db.collection<LogisticsPolicy>('logistics_policies').updateOne(
-      { _id: 'default' }, { $setOnInsert: { ...DEFAULT_POLICY, createdAt: new Date() } }, { upsert: true },
-    );
-    const stored = await this.db.collection<any>('logistics_policies').findOne({ _id: 'default' });
-    return {
-      ...DEFAULT_POLICY,
-      ...stored,
-      vehicleRules: Object.fromEntries(Object.entries(DEFAULT_POLICY.vehicleRules).map(([type, rule]) => [
-        type, { ...rule, ...(stored?.vehicleRules?.[type] ?? {}) },
-      ])) as LogisticsPolicy['vehicleRules'],
-      aggregation: { ...DEFAULT_POLICY.aggregation, ...(stored?.aggregation ?? {}) },
-      interprovincial: { ...DEFAULT_POLICY.interprovincial, ...(stored?.interprovincial ?? {}) },
-      financial: { ...DEFAULT_POLICY.financial, ...(stored?.financial ?? {}) },
-    };
-  }
-
-  async updatePolicy(input: Record<string, any>) {
-    const current = await this.getPolicy();
-    const next = structuredClone(current);
-    if (typeof input.enabled === 'boolean') next.enabled = input.enabled;
-    if (input.aggregation !== undefined) {
-      if (!input.aggregation || typeof input.aggregation !== 'object' || Array.isArray(input.aggregation)) {
-        throw new ConflictException('تنظیمات تجمیع معتبر نیست.');
-      }
-      const numericRanges: Record<string, [number, number]> = {
-        scanIntervalSeconds: [15, 3600], minOrders: [2, 100], maxOrders: [2, 100],
-        pickupRadiusKm: [0.1, 200], destinationRadiusKm: [0.1, 500],
-        maxOfferMinutes: [1, 1440], minSavingsKar: [0, 1000000],
-        driverCostRatio: [0.01, 1], maxPickupStops: [1, 100], maxDropoffStops: [1, 100],
-      };
-      for (const [key, value] of Object.entries(input.aggregation)) {
-        if (key === 'enabled') {
-          if (typeof value !== 'boolean') throw new ConflictException('وضعیت تجمیع باید روشن یا خاموش باشد.');
-          next.aggregation.enabled = value;
-          continue;
-        }
-        const range = numericRanges[key];
-        if (!range || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
-          throw new ConflictException('مقدار تنظیم تجمیع معتبر نیست: ' + key);
-        }
-        (next.aggregation as any)[key] = value;
-      }
-      if (next.aggregation.minOrders > next.aggregation.maxOrders) {
-        throw new ConflictException('حداقل تعداد سفارش نمی‌تواند از حداکثر بیشتر باشد.');
-      }
-    }
-    if (input.interprovincial !== undefined) {
-      if (!input.interprovincial || typeof input.interprovincial !== 'object' || Array.isArray(input.interprovincial)) {
-        throw new ConflictException('تنظیمات حمل بین‌استانی معتبر نیست.');
-      }
-      for (const [key, value] of Object.entries(input.interprovincial)) {
-        if (key === 'enabled') {
-          if (typeof value !== 'boolean') throw new ConflictException('وضعیت حمل بین‌استانی معتبر نیست.');
-          next.interprovincial.enabled = value;
-          continue;
-        }
-        const ranges: Record<string, [number, number]> = {
-          minOrders: [2, 100], minWeightKg: [0, 1000000], minVolumeM3: [0, 10000], maxWaitHours: [1, 720],
-        };
-        const range = ranges[key];
-        if (!range || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
-          throw new ConflictException('مقدار تنظیم حمل بین‌استانی معتبر نیست: ' + key);
-        }
-        (next.interprovincial as any)[key] = value;
-      }
-    }
-    if (next.interprovincial.minOrders < next.aggregation.minOrders ||
-        next.interprovincial.minOrders > next.aggregation.maxOrders) {
-      throw new ConflictException('حداقل سفارش حمل بین‌استانی باید بین حداقل و حداکثر تعداد سفارش در تجمیع باشد.');
-    }
-    if (input.vehicleRules !== undefined) {
-      if (!input.vehicleRules || typeof input.vehicleRules !== 'object' || Array.isArray(input.vehicleRules)) {
-        throw new ConflictException('قواعد ناوگان معتبر نیست.');
-      }
-      for (const [type, values] of Object.entries(input.vehicleRules)) {
-        if (!(type in next.vehicleRules) || !values || typeof values !== 'object' || Array.isArray(values)) {
-          throw new ConflictException('نوع وسیله یا قواعد آن معتبر نیست.');
-        }
-        const rule = (next.vehicleRules as any)[type] as VehicleRule;
-        for (const [key, value] of Object.entries(values as Record<string, unknown>)) {
-          if (['allowSingleOrder', 'allowConsolidated', 'supportsRefrigeration', 'supportsFragile'].includes(key)) {
-            if (typeof value !== 'boolean') throw new ConflictException('مقدار قاعده ناوگان معتبر نیست.');
-            (rule as any)[key] = value;
-          } else if (['minBillableWeightKg', 'minFillRatio', 'maxStops', 'defaultCapacityM3', 'singleFallbackAfterMinutes'].includes(key)) {
-            const ranges: Record<string, [number, number]> = {
-              minBillableWeightKg: [0, 1_000_000], minFillRatio: [0, 1],
-              maxStops: [1, 100], defaultCapacityM3: [0.01, 10_000],
-              singleFallbackAfterMinutes: [0, 10_080],
-            };
-            const range = ranges[key];
-            if (typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1] ||
-                (['maxStops', 'singleFallbackAfterMinutes'].includes(key) && !Number.isInteger(value))) {
-              throw new ConflictException('مقدار قاعده ناوگان معتبر نیست: ' + key);
-            }
-            (rule as any)[key] = value;
-          } else {
-            throw new ConflictException('فیلد ناشناخته در قواعد ناوگان: ' + key);
-          }
-        }
-      }
-    }
-    next.version = current.version + 1;
-    next.updatedAt = new Date();
-    await this.db.collection<any>('logistics_policies').updateOne(
-      { _id: 'default', version: current.version },
-      { $set: { enabled: next.enabled, version: next.version, vehicleRules: next.vehicleRules,
-        aggregation: next.aggregation, financial: next.financial, updatedAt: next.updatedAt } },
-    );
-    return this.getPolicy();
-  }
-
-  private async cargoForOrder(order: any): Promise<Cargo | null> {
-    if (order.delivery?.method === 'pickup_at_farm') return null;
-    const orderId = String(order._id);
-    const lines = await this.db.collection<any>('orderItems').find({ orderId }).sort({ lineNumber: 1 }).toArray();
-    if (!lines.length) return null;
-    const productIds = [...new Set(lines.map(line => String(line.productId ?? '')).filter(Types.ObjectId.isValid))];
-    const products = productIds.length ? await this.db.collection<any>('products').find(
-      { _id: { $in: productIds.map(id => new Types.ObjectId(id)) } },
-      { projection: { name: 1, physical: 1 } },
-    ).toArray() : [];
-    const productById = new Map(products.map(product => [String(product._id), product]));
-    const pickups = new Map<string, Point>();
-    let weightKg = 0, volumeM3 = 0, refrigerated = false, fragile = false;
-    const temperatureBands = new Set<string>();
-    for (const line of lines) {
-      const product = productById.get(String(line.productId));
-      const physical = product?.physical ?? {};
-      const quantity = Number(line.baseQuantity ?? line.quantity ?? 0);
-      if (!Number.isFinite(quantity) || quantity <= 0) return null;
-      const unitWeightKg = typeof physical.shippingWeightG === 'number' && physical.shippingWeightG > 0
-        ? physical.shippingWeightG / 1000 : 1;
-      const dimensions = physical.shippingDimensions;
-      const unitVolumeM3 = dimensions && [dimensions.lengthMm, dimensions.widthMm, dimensions.heightMm].every((v: unknown) => typeof v === 'number' && v > 0)
-        ? dimensions.lengthMm * dimensions.widthMm * dimensions.heightMm / 1_000_000_000
-        : unitWeightKg / (Number(physical.standardDensityKgM3) > 0 ? Number(physical.standardDensityKgM3) : 250);
-      weightKg += unitWeightKg * quantity;
-      volumeM3 += unitVolumeM3 * quantity;
-      const cold = Boolean(physical.requiresRefrigeration);
-      refrigerated ||= cold;
-      fragile ||= Boolean(physical.fragile);
-      if (cold) temperatureBands.add('cold:' + String(physical.temperatureMinC ?? '*') + ':' + String(physical.temperatureMaxC ?? '*'));
-      const location = line.pickupLocation;
-      if (!location?.id || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return null;
-      const key = String(location.id);
-      if (!pickups.has(key)) pickups.set(key, {
-        latitude: Number(location.latitude), longitude: Number(location.longitude),
-        label: [location.title ?? product?.name ?? 'محل بارگیری', location.city, location.province].filter(Boolean).join(' · '), province: location.province, city: location.city,
-      });
-    }
-    const destination = order.delivery?.destination ?? order.delivery?.addressSnapshot;
-    if (!validPoint(destination) || pickups.size === 0) return null;
-    if (temperatureBands.size > 1) return null;
-    const density = 250;
-    const billableWeightKg = Math.max(weightKg, volumeM3 * density);
-    const destinationProvince = normalizeCargoText(String(destination.province ?? ''));
-    const originProvince = [...new Set([...pickups.values()]
-      .map(point => normalizeCargoText(String(point.province ?? '')))
-      .filter(Boolean))].sort().join('|');
-    const destinationText = normalizeCargoText([destination.city, destination.province].filter(Boolean).join(' '));
-    const pickupText = normalizeCargoText([...pickups.values()].map(point => point.label ?? '').join(' '));
-    const deliveryFeeKar = Number(order.delivery?.fee ?? 0);
-    if (!Number.isFinite(deliveryFeeKar) || deliveryFeeKar < 0) return null;
-    return {
-      orderId, orderNumber: String(order.orderNumber ?? orderId),
-      weightKg: roundKar(weightKg), volumeM3: roundKar(volumeM3), billableWeightKg: roundKar(billableWeightKg),
-      refrigerated, fragile, temperatureBand: [...temperatureBands][0] ?? 'ambient',
-      pickups: [...pickups.values()], destination: {
-        latitude: destination.latitude, longitude: destination.longitude,
-        city: destination.city, province: destination.province, label: destination.label ?? destination.title ?? destination.address,
-      },
-      deliveryFeeKar, createdAt: order.readyForPickupAt ? new Date(order.readyForPickupAt)
-        : order.updatedAt ? new Date(order.updatedAt) : order.createdAt ? new Date(order.createdAt) : new Date(),
-      deadline: order.delivery?.date ? new Date(order.delivery.date) : undefined,
-      pickupText, destinationText, originProvince, destinationProvince,
-    };
-  }
-
-  private async vehicleFor(driverId: Types.ObjectId, cargo: Pick<Cargo, 'billableWeightKg' | 'volumeM3' | 'pickups' | 'destination' | 'destinationText' | 'pickupText'> & { dropoffCount?: number; refrigerated?: boolean; fragile?: boolean },
-    policy: LogisticsPolicy, mode: 'single' | 'consolidated'): Promise<VehicleMatch | null> {
-    const member = await this.members.findOne({ _id: driverId, serviceTypes: 'driver', 'driverReview.status': 'approved', isActive: { $ne: false } },
-      { projection: { serviceArea: 1, vehicle: 1, fullName: 1, organization: 1 } });
-    if (!member) return null;
-    const vehicle = await this.vehicles.findOne({ memberId: driverId });
-    const profile = vehicle ?? member.vehicle;
-    if (!profile || !policy.vehicleRules[profile.type as LogisticsVehicleType]) return null;
-    const type = profile.type as LogisticsVehicleType;
-    const rule = policy.vehicleRules[type];
-    if (mode === 'single' && !rule.allowSingleOrder) return null;
-    if (mode === 'consolidated' && !rule.allowConsolidated) return null;
-    if (cargo.refrigerated && (!rule.supportsRefrigeration ||
-        !/(یخچال|سردخانه|refrigerat|cold)/i.test(String(profile.bodyType ?? '')))) return null;
-    if (cargo.fragile && !rule.supportsFragile) return null;
-    const capacityKg = Number(profile.capacityKg);
-    const capacityM3 = Number(profile.capacityM3 ?? rule.defaultCapacityM3);
-    if (!Number.isFinite(capacityKg) || capacityKg <= 0 || !Number.isFinite(capacityM3) || capacityM3 <= 0) return null;
-    if (cargo.billableWeightKg > capacityKg || cargo.volumeM3 > capacityM3 ||
-        cargo.billableWeightKg < rule.minBillableWeightKg ||
-        cargo.billableWeightKg / capacityKg < rule.minFillRatio ||
-        cargo.pickups.length + (cargo.dropoffCount ?? 1) > rule.maxStops) return null;
-    const serviceArea = textOf(member.serviceArea);
-    if (serviceArea && !/کل کشور|سراسری|ایران|همه|تمام/.test(serviceArea)) {
-      const routeText = textOf(cargo.destinationText + ' ' + cargo.pickupText);
-      const tokens = serviceArea.split(/[،,؛;\s]+/).filter((part: string) => part.length > 2 && !['استان', 'شهرستان', 'شهر'].includes(part));
-      if (tokens.length && !tokens.some((part: string) => routeText.includes(part))) return null;
-    }
-    return {
-      vehicleType: type, model: String(profile.model ?? profile.bodyType ?? type),
-      capacityKg, capacityM3, plate: profile.plate,
-    };
   }
 
   async assertSingleOrderEligible(driverId: Types.ObjectId, orderId: string) {
@@ -373,7 +74,7 @@ export class LogisticsEngineService implements OnModuleInit {
       }, { projection: { _id: 1 } });
       if (activeBatch) throw new ConflictException('این سفارش در یک محموله تجمیعی فعال قرار دارد و به‌صورت تکی قابل پذیرش نیست.');
     }
-    const cargo = await this.cargoForOrder(order);
+    const cargo = await this.cargoService.cargoForOrder(order);
     if (!cargo) throw new ConflictException('اطلاعات وزن، حجم یا موقعیت سفارش برای تخصیص حمل کامل نیست.');
     const member = await this.members.findOne({ _id: driverId }, { projection: { vehicle: 1 } });
     const vehicle = await this.vehicles.findOne({ memberId: driverId });
@@ -387,7 +88,7 @@ export class LogisticsEngineService implements OnModuleInit {
     if (!alreadyAssigned && ageMinutes < fallbackMinutes) {
       throw new ConflictException('این سفارش در حال بررسی برای تجمیع است و هنوز نوبت پیشنهاد تکی آن نرسیده است.');
     }
-    const match = await this.vehicleFor(driverId, cargo, policy, 'single');
+    const match = await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single');
     if (!match) throw new ConflictException('نوع وسیله، ظرفیت یا محدوده فعالیت شما برای این سفارش مناسب نیست.');
     return { ...match, cargo };
   }
@@ -406,7 +107,7 @@ export class LogisticsEngineService implements OnModuleInit {
     const rule = policy.vehicleRules[type];
     if (!rule?.allowSingleOrder) return output;
     for (const order of rows) {
-      const cargo = await this.cargoForOrder(order);
+      const cargo = await this.cargoService.cargoForOrder(order);
       if (!cargo) continue;
       const ageMinutes = Math.max(0, (Date.now() - cargo.createdAt.getTime()) / 60000);
       const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
@@ -414,7 +115,7 @@ export class LogisticsEngineService implements OnModuleInit {
       ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
       if (ageMinutes < fallbackMinutes) continue;
       if (batchedOrderIds.has(String(order._id))) continue;
-      if (await this.vehicleFor(driverId, cargo, policy, 'single')) output.push(order);
+      if (await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single')) output.push(order);
     }
     return output;
   }
@@ -437,9 +138,9 @@ export class LogisticsEngineService implements OnModuleInit {
     const singleOrders = [];
     for (const order of orders) {
       if (!paid.has(String(order._id))) continue;
-      const cargo = await this.cargoForOrder(order);
+      const cargo = await this.cargoService.cargoForOrder(order);
       if (!cargo) continue;
-      const vehicle = await this.vehicleFor(driverId, cargo, policy, 'single');
+      const vehicle = await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single');
       if (!vehicle) continue;
       const rule = policy.vehicleRules[vehicle.vehicleType];
       const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
@@ -457,7 +158,7 @@ export class LogisticsEngineService implements OnModuleInit {
     }
     const consolidatedShipments = [];
     for (const shipment of shipments) {
-      const match = await this.vehicleFor(driverId, {
+      const match = await this.vehicleMatcher.vehicleFor(driverId, {
         billableWeightKg: Number(shipment.totalBillableWeightKg),
         volumeM3: Number(shipment.totalVolumeM3),
         pickups: shipment.pickups ?? [],
@@ -492,43 +193,6 @@ export class LogisticsEngineService implements OnModuleInit {
     return { singleOrders, consolidatedShipments, activeConsolidatedShipments };
   }
 
-  private allocateDriverCost(items: Array<{ orderId: string; feeKar: number; weightKg: number }>, totalCostKar: number) {
-    let remaining = toMinor(totalCostKar);
-    const allocations = new Map<string, number>();
-    let active = [...items];
-    while (active.length && remaining > 0) {
-      const totalWeight = active.reduce((sum, item) => sum + Math.max(item.weightKg, 0.000001), 0);
-      const capped = active.filter(item => Math.floor(remaining * item.weightKg / totalWeight) >= toMinor(item.feeKar));
-      if (capped.length) {
-        for (const item of capped) {
-          const cap = toMinor(item.feeKar);
-          allocations.set(item.orderId, cap);
-          remaining -= cap;
-        }
-        const ids = new Set(capped.map(item => item.orderId));
-        active = active.filter(item => !ids.has(item.orderId));
-        continue;
-      }
-      let assigned = 0;
-      active.forEach((item, index) => {
-        const amount = index === active.length - 1
-          ? remaining - assigned
-          : Math.floor(remaining * Math.max(item.weightKg, 0.000001) / totalWeight);
-        allocations.set(item.orderId, amount);
-        assigned += amount;
-      });
-      remaining = 0;
-    }
-    if (remaining > 0) throw new ConflictException('هزینه حمل تجمیعی قابل تخصیص نیست.');
-    return items.map(item => {
-      const driverCostKar = fromMinor(allocations.get(item.orderId) ?? 0);
-      return {
-        orderId: item.orderId, customerFreightKar: item.feeKar,
-        driverCostShareKar: driverCostKar, platformLogisticsMarginKar: roundKar(item.feeKar - driverCostKar),
-      };
-    });
-  }
-
   private async acquireWorkerLease() {
     const now = new Date();
     try {
@@ -539,82 +203,6 @@ export class LogisticsEngineService implements OnModuleInit {
       );
       return result.matchedCount === 1 || result.upsertedCount === 1;
     } catch { return false; }
-  }
-
-  private async createBatch(group: Cargo[], policy: LogisticsPolicy) {
-    const selected = group.slice(0, policy.aggregation.maxOrders);
-    if (selected.length < policy.aggregation.minOrders) return false;
-    // Do not consolidate a route whose province pair is unknown; otherwise a cross-province
-    // shipment could accidentally bypass the interprovincial minimums.
-    if (selected.some(item => !item.originProvince || !item.destinationProvince)) return false;
-    const interprovincial = selected.some(item => item.originProvince !== item.destinationProvince);
-    if (interprovincial) {
-      if (!policy.interprovincial.enabled || selected.length < policy.interprovincial.minOrders) return false;
-      const weight = selected.reduce((sum, item) => sum + item.weightKg, 0);
-      const volume = selected.reduce((sum, item) => sum + item.volumeM3, 0);
-      if (weight < policy.interprovincial.minWeightKg || volume < policy.interprovincial.minVolumeM3) return false;
-      if (selected.some(item => item.originProvince !== selected[0].originProvince ||
-          item.destinationProvince !== selected[0].destinationProvince)) return false;
-    }
-    const orderIds = selected.map(item => item.orderId).sort();
-    const batchBaseKey = createHash('sha256').update(orderIds.join(':') + ':v' + policy.version).digest('hex');
-    const previousAttempt = await this.shipments.find({ batchBaseKey }).sort({ attempt: -1 }).limit(1).next();
-    if (previousAttempt && ['offered', 'accepting', 'assigned'].includes(previousAttempt.status)) return false;
-    const attempt = Number(previousAttempt?.attempt ?? 0) + 1;
-    const batchKey = createHash('sha256').update(batchBaseKey + ':attempt:' + attempt).digest('hex');
-    const totalFee = roundKar(selected.reduce((sum, item) => sum + item.deliveryFeeKar, 0));
-    const driverCost = roundKar(totalFee * policy.aggregation.driverCostRatio);
-    const savings = roundKar(totalFee - driverCost);
-    if (driverCost <= 0 || savings < policy.aggregation.minSavingsKar) return false;
-    const allocations = this.allocateDriverCost(selected.map(item => ({
-      orderId: item.orderId, feeKar: item.deliveryFeeKar, weightKg: item.billableWeightKg,
-    })), driverCost);
-    const pickupMap = new Map<string, Point>();
-    const destinationMap = new Map<string, Point>();
-    for (const item of selected) {
-      for (const point of item.pickups) pickupMap.set([point.latitude, point.longitude].join(':'), point);
-      destinationMap.set([item.destination.latitude, item.destination.longitude].join(':'), item.destination);
-    }
-    const totalWeightKg = roundKar(selected.reduce((sum, item) => sum + item.weightKg, 0));
-    const totalVolumeM3 = roundKar(selected.reduce((sum, item) => sum + item.volumeM3, 0));
-    const totalBillableWeightKg = roundKar(selected.reduce((sum, item) => sum + item.billableWeightKg, 0));
-    const orderWeights = Object.fromEntries(selected.map(item => [item.orderId, item.billableWeightKg]));
-    if (pickupMap.size > policy.aggregation.maxPickupStops || destinationMap.size > policy.aggregation.maxDropoffStops) return false;
-    const now = new Date();
-    const shipmentId = new Types.ObjectId();
-    const document = {
-      _id: shipmentId, batchKey, batchBaseKey, attempt, status: 'offered', orderIds,
-      orderAllocations: allocations, orderWeights,
-      totalWeightKg, totalVolumeM3, totalBillableWeightKg,
-      pickups: [...pickupMap.values()], destinations: [...destinationMap.values()],
-      destination: selected[0].destination,
-      pickupText: selected.map(item => item.pickupText).join(' '),
-      destinationText: selected.map(item => item.destinationText).join(' '),
-      refrigerated: selected.some(item => item.refrigerated),
-      fragile: selected.some(item => item.fragile),
-      temperatureBand: selected[0].temperatureBand,
-      financials: {
-        currency: 'KAR', customerFreightTotalKar: totalFee,
-        driverPayoutTotalKar: driverCost, platformLogisticsMarginKar: savings,
-        driverCostRatio: policy.aggregation.driverCostRatio,
-        allocationBasis: 'chargeable_weight', savingsRecipient: 'platform',
-      },
-      policyVersion: policy.version, createdAt: now,
-      expiresAt: new Date(now.getTime() + policy.aggregation.maxOfferMinutes * 60_000),
-      schemaVersion: 1,
-    };
-    try {
-      await this.shipments.insertOne(document);
-    } catch (error: any) {
-      if (error?.code === 11000) return false;
-      throw error;
-    }
-    await this.db.collection<any>('logistics_events').updateOne(
-      { _id: String(shipmentId) + ':created' },
-      { $setOnInsert: { shipmentId, type: 'shipment.created', occurredAt: now,
-        payload: { orderIds, orderCount: orderIds.length, batchKey }, schemaVersion: 1 } }, { upsert: true },
-    );
-    return true;
   }
 
   private async recoverStaleAcceptances() {
@@ -687,7 +275,7 @@ export class LogisticsEngineService implements OnModuleInit {
       const candidates: Cargo[] = [];
       for (const order of orders) {
         if (!paidIds.has(String(order._id)) || occupied.has(String(order._id))) continue;
-        const cargo = await this.cargoForOrder(order);
+        const cargo = await this.cargoService.cargoForOrder(order);
         if (cargo) candidates.push(cargo);
       }
       const remaining = new Set(candidates.map(item => item.orderId));
@@ -705,7 +293,7 @@ export class LogisticsEngineService implements OnModuleInit {
           group.push(candidate);
           remaining.delete(candidate.orderId);
         }
-        if (group.length >= policy.aggregation.minOrders && await this.createBatch(group, policy)) created++;
+        if (group.length >= policy.aggregation.minOrders && await this.batchService.createBatch(group, policy)) created++;
       }
       return { created };
     } catch (error) {
@@ -730,7 +318,7 @@ export class LogisticsEngineService implements OnModuleInit {
     const id = new Types.ObjectId(shipmentId);
     const shipment = await this.shipments.findOne({ _id: id, status: 'offered', expiresAt: { $gt: new Date() } });
     if (!shipment) throw new ConflictException('این محموله دیگر برای پذیرش در دسترس نیست.');
-    const match = await this.vehicleFor(driver._id, {
+    const match = await this.vehicleMatcher.vehicleFor(driver._id, {
       billableWeightKg: shipment.totalBillableWeightKg, volumeM3: shipment.totalVolumeM3,
       pickups: shipment.pickups ?? [], destination: shipment.destination,
       dropoffCount: (shipment.destinations ?? []).length || 1,

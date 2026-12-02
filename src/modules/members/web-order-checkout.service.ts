@@ -22,7 +22,6 @@ export class WebOrderCheckoutService {
   ) {}
 
   async create(member: any, visitorId: string | undefined, sessionId: string | undefined, input: WebOrderDto) {
-async create(member: any, visitorId: string | undefined, sessionId: string | undefined, input: WebOrderDto) {
     let workflowOrderId = 'request:' + input.requestId;
     try {
       const request = input.items.map(({ productId, quantity, unitId, offerId }) => ({

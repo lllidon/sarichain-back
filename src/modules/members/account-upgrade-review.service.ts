@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types, isObjectIdOrHexString } from 'mongoose';
+import type { AccessRequest } from '../auth/access';
 import { KarshaLedgerService } from './karsha-ledger.service';
 import { AccountUpgradeBaseService } from './account-upgrade.base';
 import { AccountUpgradeReviewDto } from './dto/account-upgrade.dto';

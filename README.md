@@ -167,3 +167,19 @@ Swagger در `/docs` مسیرهای سایت را نمایش می‌دهد. کا
 فیلد اختیاری `maxOrderQuantity` سقف خرید در هر سفارش بر حسب واحد اصلی است.
 سقف محصول اصلی برای مجموع محصول و گزینه‌های آن اعمال می‌شود. هر گزینه نیز
 می‌تواند سقف جداگانه داشته باشد. مقدار `null` سقف تعیین‌شده را برمی‌دارد.
+
+
+## مستندات فنی و گراف دانش
+
+برای آشنایی سریع با ساختار بک‌اند و دنبال‌کردن روابط ماژول‌ها، ابتدا [گراف دانش بک‌اند](docs/KNOWLEDGE_GRAPH.md) را بخوانید.
+
+مستندات تخصصی:
+
+- [چرخه سفارش بازارگاه](docs/marketplace-order-lifecycle.md)
+- [فرآیند سفارش‌های فروشنده](docs/SELLER_FULFILLMENT.md)
+- [زیرسیستم لجستیک و حمل تجمیعی](docs/LOGISTICS_SUBSYSTEM.md)
+- [معماری حمل ترکیبی و محاسبه کرایه](docs/architecture/hybrid-shipping.md)
+- [دفتر کل کارسا](docs/KARSA_LEDGER.md)
+- [هسته مالی و عملیات واریز/برداشت](docs/financial-core.md)
+- [حالت‌های اتصال MongoDB](docs/MONGODB_TOPOLOGY.md)
+- [اشتراک سبد هفتگی](docs/weekly-basket-subscriptions.md)

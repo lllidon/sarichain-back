@@ -91,6 +91,39 @@ export class MarketplaceAccounts {
     };
   }
 
+  async resolveBusinessTenant(authorization?: string, businessId?: string) {
+    let member: MarketplaceMember | null;
+    if (authorization) {
+      member = await this.requireMember(authorization);
+      if (businessId && member._id.toString() !== businessId) {
+        throw new ForbiddenException('توکن متعلق به این کسب‌وکار نیست.');
+      }
+    } else {
+      if (!businessId || !isObjectIdOrHexString(businessId)) {
+        throw new UnauthorizedException('شناسه کسب‌وکار معتبر نیست.');
+      }
+      member = await this.members.findOne({ _id: businessId, isActive: { $ne: false } }).exec();
+    }
+
+    if (!member || !member.producerType || member.sellerReview?.status !== 'approved') {
+      throw new ForbiddenException('دسترسی پنل کسب‌وکار فقط برای فروشندگان تأییدشده فعال است.');
+    }
+
+    const id = member._id.toString();
+    return {
+      tenantId: id,
+      businessId: id,
+      clusterId: process.env.BUSINESS_TENANT_CLUSTER_ID || 'default',
+      databaseName: 'business_' + id,
+      business: {
+        coreMemberId: id,
+        name: member.organization || member.fullName || 'کسب‌وکار دهات',
+        phone: member.phone,
+        email: member.email,
+      },
+    };
+  }
+
   async profile(authorization?: string) {
     return this.view(await this.requireMember(authorization));
   }

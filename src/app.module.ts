@@ -11,6 +11,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 import { HomeSlidesModule } from './modules/home-slides/home-slides.module';
 import { VisitorTrackingModule } from './modules/visitor-tracking/visitor-tracking.module';
 import { LogisticsModule } from './modules/logistics/logistics.module';
+import { BusinessIntegrationModule } from './modules/business-integration/business-integration.module';
 import { validateEnvironment } from './config/environment';
 
 @Module({
@@ -36,6 +37,7 @@ import { validateEnvironment } from './config/environment';
     DirectoryModule,
     VisitorTrackingModule,
     LogisticsModule,
+    BusinessIntegrationModule,
   ],
 })
 export class AppModule {}

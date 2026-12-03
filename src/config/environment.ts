@@ -39,5 +39,11 @@ export function validateEnvironment(env: Record<string, unknown>) {
   if (Boolean(businessBackendUrl) !== Boolean(businessProvisioningToken)) {
     throw new Error('BUSINESS_BACKEND_URL and BUSINESS_PROVISIONING_TOKEN must be configured together.');
   }
+
+  const businessDocumentKey = env.BUSINESS_APPLICATION_DOCUMENT_ENCRYPTION_KEY;
+  if (businessDocumentKey !== undefined && businessDocumentKey !== '' &&
+    (typeof businessDocumentKey !== 'string' || !/^[a-f0-9]{64}$/i.test(businessDocumentKey))) {
+    throw new Error('BUSINESS_APPLICATION_DOCUMENT_ENCRYPTION_KEY must be exactly 64 hexadecimal characters.');
+  }
   return { ...env, JWT_SECRET: secret, MONGODB_URI: uri, MONGODB_MODE: mongoMode, PORT: port };
 }

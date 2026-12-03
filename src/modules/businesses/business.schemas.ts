@@ -23,6 +23,7 @@ export class BusinessApplication extends Document {
   @Prop({ required: true, enum: ['individual', 'company', 'cooperative', 'other'] }) companyType!: string;
   @Prop({ required: true, trim: true, maxlength: 180 }) legalName!: string;
   @Prop({ trim: true, maxlength: 180 }) tradeName?: string;
+  @Prop({ trim: true, uppercase: true, match: /^[A-Z]{3}$/ }) preferredCode?: string;
   @Prop({ trim: true, maxlength: 20 }) nationalId?: string;
   @Prop({ trim: true, maxlength: 30 }) registrationNumber?: string;
   @Prop({ trim: true, maxlength: 30 }) economicCode?: string;

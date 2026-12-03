@@ -37,7 +37,7 @@ export class InternalBusinessCatalogController {
 
     switch (collection as CatalogCollection) {
       case 'products': {
-        const filter = { kind: 'master', isActive: true, ...(pattern && { $or: [{ name: pattern }, { sku: pattern }, { slug: pattern }] }) };
+        const filter = { kind: 'master' as const, isActive: true, ...(pattern && { $or: [{ name: pattern }, { sku: pattern }, { slug: pattern }] }) };
         const [items, total] = await Promise.all([
           this.products.find(filter).select(productFields).populate('categoryId', 'name slug imageUrl thumbnailUrl')
             .populate('brandId', 'name slug imageUrl thumbnailUrl').sort({ name: 1, _id: 1 })

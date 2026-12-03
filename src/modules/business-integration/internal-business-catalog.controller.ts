@@ -20,11 +20,13 @@ import { Category } from '../categories/schemas/category.schema';
 import { Product } from '../products/schemas/product.schema';
 import { configuredProducerPriceRange } from '../catalog/producer-offers';
 import { InternalServiceGuard } from './internal-service.guard';
+import { BusinessTenantRegistryService } from '../businesses/business-tenant-registry.service';
 
 type CatalogCollection = 'products' | 'categories' | 'brands';
 
 interface BusinessOfferSyncInput {
   businessId?: string;
+  coreMemberId?: string;
   businessProductId?: string;
   coreProductId?: string;
   priceMinor?: number;
@@ -47,6 +49,7 @@ export class InternalBusinessCatalogController implements OnModuleInit {
     @InjectModel(Category.name) private readonly categories: Model<Category>,
     @InjectModel(Brand.name) private readonly brands: Model<Brand>,
     @InjectConnection() private readonly connection: Connection,
+    private readonly businessTenants: BusinessTenantRegistryService,
   ) {}
 
   async onModuleInit() {
@@ -68,10 +71,12 @@ export class InternalBusinessCatalogController implements OnModuleInit {
   @Post('business-offers/sync')
   async syncBusinessOffer(@Body() input: BusinessOfferSyncInput) {
     const businessId = String(input.businessId ?? '');
+    const coreMemberId = String(input.coreMemberId ?? businessId);
     const businessProductId = String(input.businessProductId ?? '');
     const coreProductId = String(input.coreProductId ?? '');
 
     if (!isObjectIdOrHexString(businessId) ||
+        !isObjectIdOrHexString(coreMemberId) ||
         !isObjectIdOrHexString(businessProductId) ||
         !isObjectIdOrHexString(coreProductId)) {
       throw new BadRequestException('شناسه کسب‌وکار یا محصول برای انتشار معتبر نیست.');
@@ -80,7 +85,8 @@ export class InternalBusinessCatalogController implements OnModuleInit {
     const db = this.connection.db;
     if (!db) throw new ConflictException('اتصال دیتابیس هسته آماده نیست.');
 
-    const memberId = new Types.ObjectId(businessId);
+    await this.businessTenants.assertTenantOwner(businessId, coreMemberId);
+    const memberId = new Types.ObjectId(coreMemberId);
     const member = await db.collection<any>('members').findOne(
       { _id: memberId, isActive: { $ne: false } },
       { projection: { producerType: 1, sellerReview: 1, allowedProductCategoryIds: 1 } },
@@ -96,8 +102,9 @@ export class InternalBusinessCatalogController implements OnModuleInit {
         section: 'products',
         memberId,
         $or: [
-          { 'offer.businessProductId': businessProductId },
-          { 'offer.productId': productId },
+          { 'offer.businessId': businessId, 'offer.businessProductId': businessProductId },
+          { 'offer.businessId': businessId, 'offer.productId': productId },
+          { 'offer.businessId': { $exists: false }, 'offer.productId': productId },
         ],
       },
       { sort: { updatedAt: -1, createdAt: -1, _id: -1 } },
@@ -174,6 +181,7 @@ export class InternalBusinessCatalogController implements OnModuleInit {
     const now = new Date();
     const offer = {
       ...(existing?.offer ?? {}),
+      businessId,
       productId,
       businessProductId,
       sku: product.sku,

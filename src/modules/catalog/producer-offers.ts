@@ -104,7 +104,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
   for (const row of rows) {
     const productId = String(row.offer.productId);
     const businessId = String(row.offer.businessId ?? '');
-    if (businessId && !businesses.has(businessId)) continue;
+    if (businessId && !businesses.has(businessId) && businessId !== String(row.memberId)) continue;
     const key = productId + ':' + row.memberId + ':' + businessId;
     const producer = producers.get(String(row.memberId));
     if (!producer || seen.has(key)) continue;

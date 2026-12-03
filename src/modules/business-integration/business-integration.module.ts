@@ -4,12 +4,13 @@ import { BrandsModule } from '../brands/brands.module';
 import { CategoriesModule } from '../categories/categories.module';
 import { MembersModule } from '../members/members.module';
 import { ProductsModule } from '../products/products.module';
+import { BusinessesModule } from '../businesses/businesses.module';
 import { InternalBusinessCatalogController } from './internal-business-catalog.controller';
 import { InternalBusinessTenantsController } from './internal-business-tenants.controller';
 import { InternalServiceGuard } from './internal-service.guard';
 
 @Module({
-  imports: [MembersModule, CatalogModule, ProductsModule, CategoriesModule, BrandsModule],
+  imports: [MembersModule, BusinessesModule, CatalogModule, ProductsModule, CategoriesModule, BrandsModule],
   controllers: [InternalBusinessTenantsController, InternalBusinessCatalogController],
   providers: [InternalServiceGuard],
 })

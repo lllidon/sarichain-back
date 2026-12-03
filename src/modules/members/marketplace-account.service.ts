@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Error as MongoError, isObjectIdOrHexString, Model } from 'mongoose';
+import { Connection, Error as MongoError, HydratedDocument, isObjectIdOrHexString, Model } from 'mongoose';
 import { verifyPassword } from '../auth/password';
 import { LocationsService } from '../locations/locations.service';
 import { MarketplaceLoginDto, MarketplaceProfileDto } from './marketplace.dto';
@@ -92,7 +92,7 @@ export class MarketplaceAccounts {
   }
 
   async resolveBusinessTenant(authorization?: string, businessId?: string, businessName?: string) {
-    let member: MarketplaceMember | null;
+    let member: HydratedDocument<MarketplaceMember> | null;
     if (authorization) {
       if (businessName) throw new BadRequestException('برای احراز هویت با حساب دهات، نام کسب‌وکار ارسال نکنید.');
       member = await this.requireMember(authorization);

@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AuthModule } from '../auth/auth.module';
+import { AccessTokenGuard } from '../auth/access-token.guard';
+import { AdminGuard } from '../auth/admin.guard';
 import { MembersModule } from '../members/members.module';
 import { businessModels } from './business.schemas';
 import { BusinessOnboardingController } from './business-onboarding.controller';
@@ -8,9 +11,17 @@ import { BusinessProvisioningService } from './business-provisioning.service';
 import { BusinessTenantRegistryService } from './business-tenant-registry.service';
 
 @Module({
-  imports: [MembersModule, MongooseModule.forFeature(businessModels)],
+  // Register guards in this module's context. AuthModule exports JwtModule and
+  // its User model connection so AccessTokenGuard can resolve both dependencies.
+  imports: [AuthModule, MembersModule, MongooseModule.forFeature(businessModels)],
   controllers: [BusinessOnboardingController],
-  providers: [BusinessOnboardingService, BusinessProvisioningService, BusinessTenantRegistryService],
+  providers: [
+    AccessTokenGuard,
+    AdminGuard,
+    BusinessOnboardingService,
+    BusinessProvisioningService,
+    BusinessTenantRegistryService,
+  ],
   exports: [BusinessTenantRegistryService],
 })
 export class BusinessesModule {}

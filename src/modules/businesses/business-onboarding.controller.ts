@@ -17,6 +17,16 @@ export class BusinessOnboardingController {
     return this.onboarding.submit(authorization, input);
   }
 
+  @Patch('web/business-applications/:id')
+  @ApiBearerAuth()
+  updateOwn(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+    @Body() input: SubmitBusinessApplicationDto,
+  ) {
+    return this.onboarding.updateOwn(authorization, id, input);
+  }
+
   @Get('web/business-applications')
   @ApiBearerAuth()
   own(@Headers('authorization') authorization?: string) {

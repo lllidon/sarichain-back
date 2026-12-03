@@ -23,9 +23,7 @@ export class BusinessOnboardingService {
 
   async submit(authorization: string | undefined, input: SubmitBusinessApplicationDto) {
     const member = await this.marketplace.requireMember(authorization);
-    const existing = await this.applications.exists({
-      applicantMemberId: member._id, status: { $in: pendingStatuses },
-    });
+    const existing = await this.applications.exists({ applicantMemberId: member._id, status: { $in: pendingStatuses } });
     if (existing) throw new ConflictException('برای این حساب درخواست کسب‌وکار در حال بررسی وجود دارد.');
     const data = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
     const application = await this.applications.create({
@@ -40,10 +38,28 @@ export class BusinessOnboardingService {
     return this.view(application);
   }
 
+  async updateOwn(authorization: string | undefined, id: string, input: SubmitBusinessApplicationDto) {
+    if (!isObjectIdOrHexString(id)) throw new BadRequestException('شناسه درخواست معتبر نیست.');
+    const member = await this.marketplace.requireMember(authorization);
+    const application = await this.applications.findOne({
+      _id: id, applicantMemberId: member._id, status: 'needs_information',
+    }).exec();
+    if (!application) throw new NotFoundException('درخواست قابل اصلاح پیدا نشد یا دیگر نیازمند اطلاعات تکمیلی نیست.');
+    const data = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+    if (input.establishedAt) data.establishedAt = new Date(input.establishedAt);
+    application.set(data);
+    application.status = 'submitted';
+    application.submittedAt = new Date();
+    application.reviewNote = undefined;
+    application.reviewedBy = undefined;
+    application.reviewedAt = undefined;
+    await application.save();
+    return this.view(application);
+  }
+
   async own(authorization?: string) {
     const member = await this.marketplace.requireMember(authorization);
-    const items = await this.applications.find({ applicantMemberId: member._id })
-      .sort({ createdAt: -1 }).limit(20).lean().exec();
+    const items = await this.applications.find({ applicantMemberId: member._id }).sort({ createdAt: -1 }).limit(20).lean().exec();
     return { items: items.map(item => this.view(item)) };
   }
 
@@ -118,16 +134,9 @@ export class BusinessOnboardingService {
       const code = Array.from({ length: 3 }, () => String.fromCharCode(65 + randomInt(0, 26))).join('');
       try {
         const tenant = await this.tenants.create({
-          code,
-          databaseName: 'dehaat_' + code,
-          clusterId,
-          ownerMemberId,
-          applicationId: application._id,
-          status: 'provisioning',
-          name,
-          phone: application.contactPhone,
-          email: application.email,
-          schemaVersion: 1,
+          code, databaseName: 'dehaat_' + code, clusterId, ownerMemberId,
+          applicationId: application._id, status: 'provisioning', name,
+          phone: application.contactPhone, email: application.email, schemaVersion: 1,
         });
         await this.memberships.updateOne(
           { memberId: ownerMemberId, tenantId: tenant._id },
@@ -176,7 +185,9 @@ export class BusinessOnboardingService {
       nationalId: item.nationalId,
       registrationNumber: item.registrationNumber,
       economicCode: item.economicCode,
+      establishedAt: item.establishedAt,
       managerName: item.managerName,
+      managerNationalId: item.managerNationalId,
       managerPosition: item.managerPosition,
       contactPhone: item.contactPhone,
       email: item.email,
@@ -184,8 +195,11 @@ export class BusinessOnboardingService {
       city: item.city,
       address: item.address,
       postalCode: item.postalCode,
+      landline: item.landline,
+      website: item.website,
       activityCategories: item.activityCategories ?? [],
       salesChannels: item.salesChannels ?? [],
+      activityDescription: item.activityDescription,
       documents: item.documents ?? [],
       status: item.status,
       reviewNote: item.reviewNote,

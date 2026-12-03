@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Error as MongoError, isObjectIdOrHexString, Model } from 'mongoose';
+import { Connection, Error as MongoError, HydratedDocument, isObjectIdOrHexString, Model } from 'mongoose';
 import { verifyPassword } from '../auth/password';
 import { LocationsService } from '../locations/locations.service';
 import { MarketplaceLoginDto, MarketplaceProfileDto } from './marketplace.dto';
@@ -91,22 +91,44 @@ export class MarketplaceAccounts {
     };
   }
 
-  async resolveBusinessTenant(authorization?: string, businessId?: string) {
-    let member: MarketplaceMember | null;
+  async resolveBusinessTenant(authorization?: string, businessId?: string, businessName?: string) {
+    let member: HydratedDocument<MarketplaceMember> | null;
     if (authorization) {
+      if (businessName) throw new BadRequestException('برای احراز هویت با حساب دهات، نام کسب‌وکار ارسال نکنید.');
       member = await this.requireMember(authorization);
       if (businessId && member._id.toString() !== businessId) {
         throw new ForbiddenException('توکن متعلق به این کسب‌وکار نیست.');
       }
     } else {
-      if (!businessId || !isObjectIdOrHexString(businessId)) {
-        throw new UnauthorizedException('شناسه کسب‌وکار معتبر نیست.');
+      if (Boolean(businessId) === Boolean(businessName)) {
+        throw new BadRequestException('دقیقاً یکی از شناسه یا نام کسب‌وکار را وارد کنید.');
       }
-      member = await this.members.findOne({ _id: businessId, isActive: { $ne: false } }).exec();
+
+      if (businessId) {
+        if (!isObjectIdOrHexString(businessId)) {
+          throw new BadRequestException('شناسه کسب‌وکار معتبر نیست.');
+        }
+        member = await this.members.findOne({ _id: businessId, isActive: { $ne: false } }).exec();
+      } else {
+        const name = businessName?.trim() ?? '';
+        if (name.length < 2 || name.length > 160) {
+          throw new BadRequestException('نام کسب‌وکار معتبر نیست.');
+        }
+        const matches = await this.members.find({
+          isActive: { $ne: false },
+          producerType: { $exists: true, $nin: [null, ''] },
+          'sellerReview.status': 'approved',
+          $or: [{ organization: name }, { fullName: name }],
+        }).collation({ locale: 'en', strength: 2 }).limit(2).exec();
+        if (matches.length > 1) {
+          throw new ConflictException('نام کسب‌وکار یکتا نیست؛ از شناسه ۲۴ کاراکتری استفاده کنید.');
+        }
+        member = matches[0] ?? null;
+      }
     }
 
     if (!member || !member.producerType || member.sellerReview?.status !== 'approved') {
-      throw new ForbiddenException('دسترسی پنل کسب‌وکار فقط برای فروشندگان تأییدشده فعال است.');
+      throw new ForbiddenException('کسب‌وکار تأییدشده‌ای با این مشخصات پیدا نشد یا دسترسی آن فعال نیست.');
     }
 
     const id = member._id.toString();

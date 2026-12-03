@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { InternalServiceGuard } from './internal-service.guard';
 import { ResolveBusinessTenantDto } from './resolve-business-tenant.dto';
@@ -9,6 +9,11 @@ import { BusinessTenantRegistryService } from '../businesses/business-tenant-reg
 @UseGuards(InternalServiceGuard)
 export class InternalBusinessTenantsController {
   constructor(private readonly tenants: BusinessTenantRegistryService) {}
+
+  @Get('active')
+  listActive(@Query('afterId') afterId?: string, @Query('limit') limit?: string) {
+    return this.tenants.listActive(afterId, Number(limit) || 100);
+  }
 
   @Post('resolve')
   resolve(

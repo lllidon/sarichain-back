@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isObjectIdOrHexString, Model } from 'mongoose';
+import { isObjectIdOrHexString, Model, Types } from 'mongoose';
 import { MarketplaceAccounts } from '../members/marketplace-account.service';
 import { BusinessMembership, BusinessTenant } from './business.schemas';
 
@@ -26,6 +26,42 @@ export class BusinessTenantRegistryService {
     if (tenant.status !== 'active') {
       throw new ForbiddenException('کسب‌وکار برای انتشار در بازارگاه فعال نیست.');
     }
+  }
+
+  async listActive(afterId?: string, limit = 100) {
+    if (afterId && !isObjectIdOrHexString(afterId)) {
+      throw new BadRequestException('شناسه صفحه‌بندی معتبر نیست.');
+    }
+    const safeLimit = Math.min(500, Math.max(1, Math.trunc(limit) || 100));
+    const filter = {
+      status: 'active',
+      ...(afterId ? { _id: { $gt: new Types.ObjectId(afterId) } } : {}),
+    };
+    const rows = await this.tenants.find(filter)
+      .select('code databaseName clusterId ownerMemberId name phone email schemaVersion')
+      .sort({ _id: 1 })
+      .limit(safeLimit)
+      .lean()
+      .exec();
+    const items = rows.map(tenant => ({
+      tenantId: String(tenant._id),
+      businessId: String(tenant._id),
+      businessCode: tenant.code,
+      clusterId: tenant.clusterId,
+      databaseName: tenant.databaseName,
+      schemaVersion: tenant.schemaVersion ?? 1,
+      business: {
+        coreMemberId: String(tenant.ownerMemberId),
+        name: tenant.name,
+        phone: tenant.phone,
+        email: tenant.email,
+        code: tenant.code,
+      },
+    }));
+    return {
+      items,
+      nextCursor: rows.length === safeLimit ? String(rows[rows.length - 1]._id) : null,
+    };
   }
 
   async resolve(input: { authorization?: string; businessId?: string; businessCode?: string; businessName?: string }) {

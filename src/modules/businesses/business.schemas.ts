@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Schema as MongoSchema, Types } from 'mongoose';
+import { Document, Schema as MongoSchema, Types } from 'mongoose';
 
 export const businessApplicationStatuses = [
   'submitted', 'under_review', 'needs_information', 'rejected',
@@ -18,7 +18,7 @@ export class BusinessApplicationDocument {
 const BusinessApplicationDocumentSchema = SchemaFactory.createForClass(BusinessApplicationDocument);
 
 @Schema({ collection: 'business_applications', timestamps: true, strict: 'throw', optimisticConcurrency: true })
-export class BusinessApplication {
+export class BusinessApplication extends Document {
   @Prop({ type: MongoSchema.Types.ObjectId, required: true, index: true }) applicantMemberId!: Types.ObjectId;
   @Prop({ required: true, enum: ['individual', 'company', 'cooperative', 'other'] }) companyType!: string;
   @Prop({ required: true, trim: true, maxlength: 180 }) legalName!: string;
@@ -60,7 +60,7 @@ BusinessApplicationSchema.index({ applicantMemberId: 1, status: 1, createdAt: -1
 BusinessApplicationSchema.index({ tenantId: 1 }, { sparse: true });
 
 @Schema({ collection: 'business_tenants', timestamps: true, strict: 'throw' })
-export class BusinessTenant {
+export class BusinessTenant extends Document {
   @Prop({ required: true, unique: true, uppercase: true, trim: true, match: /^[A-Z]{3}$/ }) code!: string;
   @Prop({ required: true, unique: true, match: /^dehaat_[A-Z]{3}$/ }) databaseName!: string;
   @Prop({ required: true, trim: true }) clusterId!: string;
@@ -78,7 +78,7 @@ export const BusinessTenantSchema = SchemaFactory.createForClass(BusinessTenant)
 BusinessTenantSchema.index({ ownerMemberId: 1, status: 1 });
 
 @Schema({ collection: 'business_memberships', timestamps: true, strict: 'throw' })
-export class BusinessMembership {
+export class BusinessMembership extends Document {
   @Prop({ type: MongoSchema.Types.ObjectId, required: true, index: true }) memberId!: Types.ObjectId;
   @Prop({ type: MongoSchema.Types.ObjectId, required: true, index: true }) tenantId!: Types.ObjectId;
   @Prop({ required: true, enum: ['owner', 'manager', 'employee'], default: 'owner' }) role!: string;

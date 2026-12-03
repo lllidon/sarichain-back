@@ -4,11 +4,11 @@ import { randomInt } from 'node:crypto';
 import { isObjectIdOrHexString, Model } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
 import { MarketplaceAccounts } from '../members/marketplace-account.service';
-import { BusinessApplication, BusinessMembership, BusinessTenant } from './business.schemas';
+import { BusinessApplication, BusinessApplicationStatus, BusinessMembership, BusinessTenant } from './business.schemas';
 import { SubmitBusinessApplicationDto, ReviewBusinessApplicationDto } from './business.dto';
 import { BusinessProvisioningService } from './business-provisioning.service';
 
-const pendingStatuses = ['submitted', 'under_review', 'needs_information', 'provisioning', 'provisioning_failed'];
+const pendingStatuses = ['submitted', 'under_review', 'needs_information', 'provisioning', 'provisioning_failed'] as const;
 
 @Injectable()
 export class BusinessOnboardingService {
@@ -23,7 +23,10 @@ export class BusinessOnboardingService {
 
   async submit(authorization: string | undefined, input: SubmitBusinessApplicationDto) {
     const member = await this.marketplace.requireMember(authorization);
-    const existing = await this.applications.exists({ applicantMemberId: member._id, status: { $in: pendingStatuses } });
+    const existing = await this.applications.exists({
+      applicantMemberId: member._id,
+      status: { $in: [...pendingStatuses] },
+    });
     if (existing) throw new ConflictException('برای این حساب درخواست کسب‌وکار در حال بررسی وجود دارد.');
     const data = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
     const application = await this.applications.create({
@@ -41,7 +44,9 @@ export class BusinessOnboardingService {
   async updateOwn(authorization: string | undefined, id: string, input: SubmitBusinessApplicationDto) {
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('شناسه درخواست معتبر نیست.');
     const member = await this.marketplace.requireMember(authorization);
-    const application = await this.applications.findOne({ _id: id, applicantMemberId: member._id, status: 'needs_information' }).exec();
+    const application = await this.applications.findOne({
+      _id: id, applicantMemberId: member._id, status: 'needs_information',
+    }).exec();
     if (!application) throw new NotFoundException('درخواست قابل اصلاح پیدا نشد یا دیگر نیازمند اطلاعات تکمیلی نیست.');
     const data = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
     if (input.establishedAt) data.establishedAt = new Date(input.establishedAt);
@@ -62,8 +67,11 @@ export class BusinessOnboardingService {
   }
 
   async list(status?: string, page = 1, limit = 25) {
-    const filter = status && ['submitted', 'under_review', 'needs_information', 'rejected', 'provisioning', 'provisioning_failed', 'active'].includes(status)
-      ? { status } : {};
+    const validStatuses: readonly BusinessApplicationStatus[] = [
+      'submitted', 'under_review', 'needs_information', 'rejected', 'provisioning', 'provisioning_failed', 'active',
+    ];
+    const filter: any = status && validStatuses.includes(status as BusinessApplicationStatus)
+      ? { status: status as BusinessApplicationStatus } : {};
     const safePage = Math.max(1, Math.min(10_000, page));
     const safeLimit = Math.max(1, Math.min(100, limit));
     const [items, total] = await Promise.all([
@@ -92,10 +100,11 @@ export class BusinessOnboardingService {
       return this.view(application);
     }
 
-    let tenant: any;
+    let tenant: BusinessTenant;
     if (application.tenantId) {
-      tenant = await this.tenants.findById(application.tenantId).exec();
-      if (!tenant) throw new ConflictException('رکورد کسب‌وکار درخواست پیدا نشد.');
+      const existing = await this.tenants.findById(application.tenantId).exec();
+      if (!existing) throw new ConflictException('رکورد کسب‌وکار درخواست پیدا نشد.');
+      tenant = existing;
     } else {
       tenant = await this.createTenant(application);
       application.tenantId = tenant._id;
@@ -123,7 +132,7 @@ export class BusinessOnboardingService {
     return this.view(await this.applications.findById(application._id).lean().exec());
   }
 
-  private async createTenant(application: BusinessApplication) {
+  private async createTenant(application: BusinessApplication): Promise<BusinessTenant> {
     const ownerMemberId = application.applicantMemberId;
     const name = application.tradeName || application.legalName;
     const clusterId = this.config.get<string>('BUSINESS_TENANT_CLUSTER_ID', 'default');
@@ -149,7 +158,7 @@ export class BusinessOnboardingService {
     throw new ConflictException('تخصیص کد یکتای کسب‌وکار انجام نشد.');
   }
 
-  private async tryProvision(application: BusinessApplication, tenant: any) {
+  private async tryProvision(application: BusinessApplication, tenant: BusinessTenant) {
     try {
       await this.provisioning.provision(tenant);
       tenant.status = 'active';

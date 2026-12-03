@@ -85,7 +85,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
 
   const businessIds = [...new Set(rows.flatMap(row => {
     const id = String(row.offer.businessId ?? '');
-    return /^[a-f\\d]{24}$/i.test(id) ? [id] : [];
+    return /^[a-f\d]{24}$/i.test(id) ? [id] : [];
   }))].map(id => new Types.ObjectId(id));
   const businessRows = businessIds.length ? await db.collection<{ _id: Types.ObjectId; name?: string; status?: string }>('business_tenants').find({
     _id: { $in: businessIds }, status: 'active',

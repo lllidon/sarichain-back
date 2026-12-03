@@ -1,13 +1,38 @@
-import { BadRequestException, Controller, Get, NotFoundException, Param, Query, UseGuards } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import {
+  BadRequestException,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  OnModuleInit,
+  Param,
+  Post,
+  Query,
+  Body,
+  UseGuards,
+} from '@nestjs/common';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { isObjectIdOrHexString, Model } from 'mongoose';
+import { Connection, isObjectIdOrHexString, Model, Types } from 'mongoose';
 import { Brand } from '../brands/schemas/brand.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { Product } from '../products/schemas/product.schema';
+import { configuredProducerPriceRange } from '../catalog/producer-offers';
 import { InternalServiceGuard } from './internal-service.guard';
 
 type CatalogCollection = 'products' | 'categories' | 'brands';
+
+interface BusinessOfferSyncInput {
+  businessId?: string;
+  businessProductId?: string;
+  coreProductId?: string;
+  priceMinor?: number;
+  currencyCode?: string;
+  stock?: number;
+  unit?: string;
+  isActive?: boolean;
+}
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const entryFields = 'name slug imageUrl thumbnailUrl shortDescription description isActive';
@@ -16,12 +41,179 @@ const productFields = entryFields + ' sku itemId kind masterId categoryId brandI
 @ApiExcludeController()
 @Controller('internal/business-catalog')
 @UseGuards(InternalServiceGuard)
-export class InternalBusinessCatalogController {
+export class InternalBusinessCatalogController implements OnModuleInit {
   constructor(
     @InjectModel(Product.name) private readonly products: Model<Product>,
     @InjectModel(Category.name) private readonly categories: Model<Category>,
     @InjectModel(Brand.name) private readonly brands: Model<Brand>,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
+
+  async onModuleInit() {
+    const db = this.connection.db;
+    if (!db) return;
+    await db.collection('web_workspace_entries').createIndex(
+      { memberId: 1, 'offer.businessProductId': 1 },
+      {
+        unique: true,
+        partialFilterExpression: {
+          section: 'products',
+          'offer.businessProductId': { $type: 'string' },
+        },
+        name: 'uniq_business_accounting_offer',
+      },
+    );
+  }
+
+  @Post('business-offers/sync')
+  async syncBusinessOffer(@Body() input: BusinessOfferSyncInput) {
+    const businessId = String(input.businessId ?? '');
+    const businessProductId = String(input.businessProductId ?? '');
+    const coreProductId = String(input.coreProductId ?? '');
+
+    if (!isObjectIdOrHexString(businessId) ||
+        !isObjectIdOrHexString(businessProductId) ||
+        !isObjectIdOrHexString(coreProductId)) {
+      throw new BadRequestException('شناسه کسب‌وکار یا محصول برای انتشار معتبر نیست.');
+    }
+
+    const db = this.connection.db;
+    if (!db) throw new ConflictException('اتصال دیتابیس هسته آماده نیست.');
+
+    const memberId = new Types.ObjectId(businessId);
+    const member = await db.collection<any>('members').findOne(
+      { _id: memberId, isActive: { $ne: false } },
+      { projection: { producerType: 1, sellerReview: 1, allowedProductCategoryIds: 1 } },
+    );
+    if (!member?.producerType || member.sellerReview?.status !== 'approved') {
+      throw new ForbiddenException('حساب کسب‌وکار باید در هسته دهات به‌عنوان تولیدکننده تأیید شده باشد.');
+    }
+
+    const entries = db.collection<any>('web_workspace_entries');
+    const productId = new Types.ObjectId(coreProductId);
+    const existing = await entries.findOne(
+      {
+        section: 'products',
+        memberId,
+        $or: [
+          { 'offer.businessProductId': businessProductId },
+          { 'offer.productId': productId },
+        ],
+      },
+      { sort: { updatedAt: -1, createdAt: -1, _id: -1 } },
+    );
+
+    const active = input.isActive !== false;
+    if (!active) {
+      if (!existing) return { published: false, inactive: true };
+      const reservedStock = Number(existing.offer?.reservedStock ?? 0);
+      if (reservedStock > 0) {
+        throw new ConflictException('برای این محصول سفارش بازارگاهی در حال انجام است؛ ابتدا سفارش‌های باز را تعیین تکلیف کنید.');
+      }
+      await entries.updateOne(
+        { _id: existing._id, memberId, section: 'products' },
+        { $set: { 'offer.isActive': false, 'offer.stock': 0, updatedAt: new Date() } },
+      );
+      return { published: false, inactive: true, id: String(existing._id) };
+    }
+
+    const product = await this.products.findOne({
+      _id: productId,
+      kind: 'master',
+      isActive: true,
+    }).select(productFields).lean().exec();
+    if (!product) throw new NotFoundException('محصول اصلی دهات پیدا نشد یا غیرفعال است.');
+
+    const allowedCategories: string[] = Array.isArray(member.allowedProductCategoryIds)
+      ? member.allowedProductCategoryIds.map(String)
+      : [];
+    if (!allowedCategories.includes(String(product.categoryId))) {
+      throw new ForbiddenException('این دسته‌بندی در مجوز فعالیت تولیدی کسب‌وکار قرار ندارد.');
+    }
+
+    const priceMinor = Number(input.priceMinor);
+    const stock = Number(input.stock);
+    const currencyCode = String(input.currencyCode ?? '').trim().toUpperCase();
+    const unit = String(input.unit ?? '').trim();
+    if (currencyCode !== 'IRR') {
+      throw new BadRequestException('فعلاً انتشار قیمت کسب‌وکار با واحد ریال پشتیبانی می‌شود.');
+    }
+    if (!Number.isSafeInteger(priceMinor) || priceMinor <= 0) {
+      throw new BadRequestException('قیمت خرده‌فروشی محصول باید مبلغ صحیح و مثبت به ریال باشد.');
+    }
+    if (!Number.isFinite(stock) || stock < 0 || stock > 1_000_000_000 ||
+        Math.round(stock * 1000) / 1000 !== stock) {
+      throw new BadRequestException('موجودی قابل انتشار معتبر نیست.');
+    }
+    if (!unit || unit.length > 40) {
+      throw new BadRequestException('واحد پایه محصول معتبر نیست.');
+    }
+
+    const activeRate = await db.collection<any>('financial_rate_versions').findOne(
+      { status: 'active' },
+      { sort: { effectiveFrom: -1 } },
+    );
+    const rateTomanPerKarsha = Number(activeRate?.rateTomanPerKarsha);
+    if (!Number.isFinite(rateTomanPerKarsha) || rateTomanPerKarsha <= 0) {
+      throw new ConflictException('برای انتشار قیمت در بازارگاه، ابتدا نرخ فعال کارسا را در هسته دهات تأیید و منتشر کنید.');
+    }
+
+    // Business prices are stored in Rial; the marketplace uses Karsha.
+    // 10 Rial = 1 Toman. The storefront applies its existing 15% customer markup.
+    const priceKarsha = Math.round((priceMinor / 10 / rateTomanPerKarsha) * 10_000) / 10_000;
+    const range = configuredProducerPriceRange(product as any);
+    if (!Number.isFinite(priceKarsha) || priceKarsha <= 0 ||
+        priceKarsha < range.min || priceKarsha > range.max) {
+      throw new BadRequestException(
+        `قیمت تبدیل‌شده محصول (${priceKarsha}) باید در محدوده مجاز ${range.min} تا ${range.max} کارسا باشد.`,
+      );
+    }
+
+    const reservedStock = Math.max(0, Number(existing?.offer?.reservedStock ?? 0));
+    const totalStock = Math.round((stock + reservedStock) * 1000) / 1000;
+    const now = new Date();
+    const offer = {
+      ...(existing?.offer ?? {}),
+      productId,
+      businessProductId,
+      sku: product.sku,
+      unit,
+      price: priceKarsha,
+      stock: totalStock,
+      reservedStock,
+      isActive: true,
+      source: 'business_accounting',
+    };
+
+    let offerId: Types.ObjectId;
+    if (existing) {
+      const updated = await entries.updateOne(
+        { _id: existing._id, memberId, section: 'products' },
+        { $set: { title: product.name, details: product.shortDescription || product.description || '', offer, updatedAt: now } },
+      );
+      if (updated.matchedCount !== 1) throw new ConflictException('به‌روزرسانی پیشنهاد بازارگاهی انجام نشد؛ دوباره تلاش کنید.');
+      offerId = existing._id as Types.ObjectId;
+    } else {
+      const created = await entries.insertOne({
+        section: 'products',
+        memberId,
+        title: product.name,
+        details: product.shortDescription || product.description || '',
+        offer,
+        createdAt: now,
+        updatedAt: now,
+      });
+      offerId = created.insertedId;
+    }
+
+    return {
+      published: true,
+      id: String(offerId),
+      priceKarsha,
+      stock,
+      unit,
+    };
+  }
 
   @Get(':collection')
   async list(

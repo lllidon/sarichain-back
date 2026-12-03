@@ -33,21 +33,21 @@ export class BusinessOnboardingController {
     return this.onboarding.own(authorization);
   }
 
-  @Get('members/business-applications')
+  @Get('admin/business-applications')
   @ApiBearerAuth()
   @UseGuards(AccessTokenGuard, AdminGuard)
   list(@Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
     return this.onboarding.list(status, Number(page) || 1, Number(limit) || 25);
   }
 
-  @Patch('members/business-applications/:id/review')
+  @Patch('admin/business-applications/:id/review')
   @ApiBearerAuth()
   @UseGuards(AccessTokenGuard, AdminGuard)
   review(@Req() request: AccessRequest, @Param('id') id: string, @Body() input: ReviewBusinessApplicationDto) {
     return this.onboarding.review(id, request.userId!, input);
   }
 
-  @Post('members/business-applications/:id/provision')
+  @Post('admin/business-applications/:id/provision')
   @ApiBearerAuth()
   @UseGuards(AccessTokenGuard, AdminGuard)
   retryProvision(@Param('id') id: string) {

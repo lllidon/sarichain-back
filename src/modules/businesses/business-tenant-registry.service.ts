@@ -12,15 +12,11 @@ export class BusinessTenantRegistryService {
     private readonly marketplace: MarketplaceAccounts,
   ) {}
 
-  async resolve(input: {
-    authorization?: string;
-    businessId?: string;
-    businessCode?: string;
-    businessName?: string;
-  }) {
+  async resolve(input: { authorization?: string; businessId?: string; businessCode?: string; businessName?: string }) {
     const code = input.businessCode?.trim().toUpperCase();
+    const selectors = [input.businessId, code, input.businessName].filter(Boolean);
+    if (selectors.length > 1) throw new BadRequestException('فقط یکی از کد، شناسه یا نام کسب‌وکار را ارسال کنید.');
     if (code && !/^[A-Z]{3}$/.test(code)) throw new BadRequestException('کد کسب‌وکار باید دقیقاً سه حرف انگلیسی باشد.');
-    if (input.businessId && code) throw new BadRequestException('شناسه و کد کسب‌وکار را هم‌زمان ارسال نکنید.');
 
     let member: any;
     if (input.authorization) member = await this.marketplace.requireMember(input.authorization);
@@ -39,11 +35,7 @@ export class BusinessTenantRegistryService {
 
     if (!tenant) {
       if (!code && !input.businessCode) {
-        return this.marketplace.resolveBusinessTenant(
-          input.authorization,
-          input.businessId,
-          input.businessName,
-        );
+        return this.marketplace.resolveBusinessTenant(input.authorization, input.businessId, input.businessName);
       }
       throw new NotFoundException('کسب‌وکار با این کد پیدا نشد.');
     }
@@ -54,10 +46,7 @@ export class BusinessTenantRegistryService {
       }).lean().exec();
       if (!membership) throw new ForbiddenException('این حساب عضو کسب‌وکار انتخاب‌شده نیست.');
     }
-
-    if (tenant.status !== 'active') {
-      throw new ForbiddenException('کسب‌وکار هنوز آماده ورود نیست یا دسترسی آن غیرفعال شده است.');
-    }
+    if (tenant.status !== 'active') throw new ForbiddenException('کسب‌وکار هنوز آماده ورود نیست یا دسترسی آن غیرفعال شده است.');
 
     return {
       tenantId: String(tenant._id),

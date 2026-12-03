@@ -41,9 +41,7 @@ export class BusinessOnboardingService {
   async updateOwn(authorization: string | undefined, id: string, input: SubmitBusinessApplicationDto) {
     if (!isObjectIdOrHexString(id)) throw new BadRequestException('شناسه درخواست معتبر نیست.');
     const member = await this.marketplace.requireMember(authorization);
-    const application = await this.applications.findOne({
-      _id: id, applicantMemberId: member._id, status: 'needs_information',
-    }).exec();
+    const application = await this.applications.findOne({ _id: id, applicantMemberId: member._id, status: 'needs_information' }).exec();
     if (!application) throw new NotFoundException('درخواست قابل اصلاح پیدا نشد یا دیگر نیازمند اطلاعات تکمیلی نیست.');
     const data = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
     if (input.establishedAt) data.establishedAt = new Date(input.establishedAt);
@@ -80,7 +78,6 @@ export class BusinessOnboardingService {
     const application = await this.applications.findById(id).exec();
     if (!application) throw new NotFoundException('درخواست کسب‌وکار پیدا نشد.');
     if (application.status === 'active') throw new ConflictException('این درخواست قبلاً فعال شده است.');
-
     application.reviewedBy = reviewerId as any;
     application.reviewedAt = new Date();
     application.reviewNote = input.reviewNote?.trim();
@@ -200,7 +197,9 @@ export class BusinessOnboardingService {
       activityCategories: item.activityCategories ?? [],
       salesChannels: item.salesChannels ?? [],
       activityDescription: item.activityDescription,
-      documents: item.documents ?? [],
+      documents: (item.documents ?? []).map((document: any) => ({
+        kind: document.kind, fileName: document.fileName, mimeType: document.mimeType, size: document.size,
+      })),
       status: item.status,
       reviewNote: item.reviewNote,
       tenantId: item.tenantId ? String(item.tenantId) : undefined,

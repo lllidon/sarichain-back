@@ -27,7 +27,7 @@ export class BusinessProvisioningService {
     };
     let response: Response;
     try {
-      response = await fetch(baseUrl + '/internal/tenants/provision', {
+      response = await fetch(baseUrl + '/api/internal/tenants/provision', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

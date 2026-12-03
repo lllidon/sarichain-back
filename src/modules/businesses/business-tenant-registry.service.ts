@@ -12,6 +12,22 @@ export class BusinessTenantRegistryService {
     private readonly marketplace: MarketplaceAccounts,
   ) {}
 
+  async assertTenantOwner(businessId: string, coreMemberId: string): Promise<void> {
+    if (!isObjectIdOrHexString(businessId) || !isObjectIdOrHexString(coreMemberId)) {
+      throw new BadRequestException('شناسه کسب‌وکار یا حساب مالک معتبر نیست.');
+    }
+    const tenant = await this.tenants.findById(businessId).select('ownerMemberId status').lean().exec();
+    // Legacy integrations used the member ID as businessId and have no tenant registry row.
+    if (!tenant && businessId === coreMemberId) return;
+    if (!tenant) throw new NotFoundException('کسب‌وکار در رجیستری هسته پیدا نشد.');
+    if (String(tenant.ownerMemberId) !== coreMemberId) {
+      throw new ForbiddenException('حساب تولیدکننده، مالک این کسب‌وکار نیست.');
+    }
+    if (tenant.status !== 'active') {
+      throw new ForbiddenException('کسب‌وکار برای انتشار در بازارگاه فعال نیست.');
+    }
+  }
+
   async resolve(input: { authorization?: string; businessId?: string; businessCode?: string; businessName?: string }) {
     const code = input.businessCode?.trim().toUpperCase();
     const selectors = [input.businessId, code, input.businessName].filter(Boolean);

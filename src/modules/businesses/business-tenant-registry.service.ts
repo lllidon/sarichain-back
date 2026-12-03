@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isObjectIdOrHexString, Model } from 'mongoose';
 import { MarketplaceAccounts } from '../members/marketplace-account.service';
@@ -40,6 +40,9 @@ export class BusinessTenantRegistryService {
       throw new NotFoundException('کسب‌وکار با این کد پیدا نشد.');
     }
 
+    if (!/^[A-Z]{3}$/.test(tenant.code) || tenant.databaseName !== 'dehaat_' + tenant.code || !tenant.clusterId) {
+      throw new ServiceUnavailableException('مشخصات Tenant در رجیستری مرکزی معتبر نیست.');
+    }
     if (member) {
       const membership = await this.memberships.findOne({
         memberId: member._id, tenantId: tenant._id, status: 'active',

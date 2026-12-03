@@ -86,6 +86,10 @@ export class BusinessOnboardingService {
     const application = await this.applications.findById(id).exec();
     if (!application) throw new NotFoundException('درخواست کسب‌وکار پیدا نشد.');
     if (application.status === 'active') throw new ConflictException('این درخواست قبلاً فعال شده است.');
+    if (application.tenantId && input.decision !== 'approved') {
+      throw new ConflictException('پس از تخصیص کد و شروع ایجاد دیتابیس، فقط امکان تکمیل یا تلاش مجدد provisioning وجود دارد.');
+    }
+
     application.reviewedBy = reviewerId as any;
     application.reviewedAt = new Date();
     application.reviewNote = input.reviewNote?.trim();
@@ -123,6 +127,9 @@ export class BusinessOnboardingService {
     const application = await this.applications.findById(id).exec();
     if (!application?.tenantId) throw new NotFoundException('کسب‌وکار تأییدشده‌ای برای این درخواست وجود ندارد.');
     if (application.status === 'active') return this.view(application);
+    if (!['provisioning', 'provisioning_failed'].includes(application.status)) {
+      throw new ConflictException('این درخواست در وضعیت قابل تلاش مجدد برای ایجاد دیتابیس نیست.');
+    }
     const tenant = await this.tenants.findById(application.tenantId).exec();
     if (!tenant) throw new NotFoundException('رکورد کسب‌وکار پیدا نشد.');
     application.status = 'provisioning';
@@ -133,27 +140,41 @@ export class BusinessOnboardingService {
   }
 
   private async createTenant(application: BusinessApplication): Promise<BusinessTenant> {
+    await Promise.all([
+      this.tenants.collection.createIndex({ code: 1 }, { unique: true }),
+      this.tenants.collection.createIndex({ databaseName: 1 }, { unique: true }),
+      this.memberships.collection.createIndex({ memberId: 1, tenantId: 1 }, { unique: true }),
+    ]);
+
     const ownerMemberId = application.applicantMemberId;
     const name = application.tradeName || application.legalName;
     const clusterId = this.config.get<string>('BUSINESS_TENANT_CLUSTER_ID', 'default');
     for (let attempt = 0; attempt < 12; attempt++) {
       const code = Array.from({ length: 3 }, () => String.fromCharCode(65 + randomInt(0, 26))).join('');
+      let tenant: BusinessTenant;
       try {
-        const tenant = await this.tenants.create({
+        tenant = await this.tenants.create({
           code, databaseName: 'dehaat_' + code, clusterId, ownerMemberId,
           applicationId: application._id, status: 'provisioning', name,
           phone: application.contactPhone, email: application.email, schemaVersion: 1,
         });
+      } catch (error) {
+        const duplicate = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
+        if (duplicate && attempt < 11) continue;
+        throw error;
+      }
+
+      try {
         await this.memberships.updateOne(
           { memberId: ownerMemberId, tenantId: tenant._id },
           { $set: { role: 'owner', status: 'active' }, $setOnInsert: { memberId: ownerMemberId, tenantId: tenant._id } },
           { upsert: true },
         );
-        return tenant;
       } catch (error) {
-        const duplicate = typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
-        if (!duplicate || attempt === 11) throw error;
+        await tenant.deleteOne().catch(() => undefined);
+        throw error;
       }
+      return tenant;
     }
     throw new ConflictException('تخصیص کد یکتای کسب‌وکار انجام نشد.');
   }

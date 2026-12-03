@@ -8,7 +8,8 @@ import { LocationsService } from '../locations/locations.service';
 import { BusinessApplication, BusinessApplicationStatus, BusinessMembership, BusinessTenant } from './business.schemas';
 import { SubmitBusinessApplicationDto, ReviewBusinessApplicationDto } from './business.dto';
 import { BusinessProvisioningService } from './business-provisioning.service';
-import { BusinessApplicationDocumentsService, BusinessApplicationUploadFiles } from './business-application-documents.service';
+import { BusinessApplicationDocumentsService } from './business-application-documents.service';
+import type { BusinessApplicationUploadFiles } from './business-application-documents.service';
 
 const pendingStatuses = ['submitted', 'under_review', 'needs_information', 'provisioning', 'provisioning_failed'] as const;
 

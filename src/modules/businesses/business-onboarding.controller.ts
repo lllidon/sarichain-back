@@ -11,9 +11,9 @@ import { BusinessOnboardingService } from './business-onboarding.service';
 import { ReviewBusinessApplicationDto, SubmitBusinessApplicationDto } from './business.dto';
 import {
   businessApplicationUploadFields,
-  BusinessApplicationUploadFiles,
   MAX_BUSINESS_APPLICATION_DOCUMENT_BYTES,
 } from './business-application-documents.service';
+import type { BusinessApplicationUploadFiles } from './business-application-documents.service';
 
 @ApiTags('business-onboarding')
 @Controller()

@@ -41,7 +41,9 @@ interface Producer {
 export async function producerOffers(db: NonNullable<Connection['db']>, productIds: string[]) {
   if (!productIds.length) return new Map<string, PublicOffer[]>();
   const rows = await db.collection<OfferEntry>('web_workspace_entries').find({
-    section: 'products', 'offer.productId': { $in: productIds.map(id => new Types.ObjectId(id)) },
+    section: 'products',
+    'offer.isActive': { $ne: false },
+    'offer.productId': { $in: productIds.map(id => new Types.ObjectId(id)) },
   }, { projection: { memberId: 1, offer: 1 } }).sort({ createdAt: -1, _id: -1 }).toArray();
   if (!rows.length) return new Map<string, PublicOffer[]>();
 

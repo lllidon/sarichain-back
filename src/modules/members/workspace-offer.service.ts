@@ -10,6 +10,21 @@ import { WebWorkspaceBaseService } from './web-workspace.base';
 export class WorkspaceOfferService extends WebWorkspaceBaseService {
   constructor(@InjectConnection() connection: Connection) { super(connection); }
 
+  private async isCategoryAllowed(categoryId: unknown, allowedCategoryIds: unknown[]) {
+    const allowed = new Set(allowedCategoryIds.map(String));
+    let currentId = String(categoryId ?? '');
+    for (let depth = 0; currentId && depth < 3; depth++) {
+      if (allowed.has(currentId)) return true;
+      if (!isObjectIdOrHexString(currentId)) return false;
+      const category = await this.db.collection('categories').findOne(
+        { _id: new Types.ObjectId(currentId) },
+        { projection: { parentId: 1 } },
+      );
+      currentId = category?.parentId ? String(category.parentId) : '';
+    }
+    return false;
+  }
+
   async importOffers(member: any, input: ImportProductOffersDto) {
     if (!member.producerType || member.sellerReview?.status !== 'approved') {
       throw new ForbiddenException('دسترسی عرضه محصول برای این حساب تأیید نشده است.');
@@ -118,7 +133,9 @@ export class WorkspaceOfferService extends WebWorkspaceBaseService {
       { projection: fields });
     if (!product) throw new BadRequestException('این محصول قابل انتخاب نیست.');
     const allowedCategories = member.allowedProductCategoryIds ?? [];
-    if (!allowedCategories.includes(String(product.categoryId))) throw new ForbiddenException('این دسته‌بندی در مجوز فعالیت تولیدی شما قرار ندارد.');
+    if (!await this.isCategoryAllowed(product.categoryId, allowedCategories)) {
+      throw new ForbiddenException('این دسته‌بندی و دسته‌بندی‌های بالادستی آن در مجوز فعالیت تولیدی شما قرار ندارند.');
+    }
     const parent = product.kind === 'variant'
       ? await products.findOne({ _id: product.masterId, kind: 'master', isActive: true }, { projection: fields })
       : null;

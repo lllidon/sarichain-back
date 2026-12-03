@@ -1,20 +1,25 @@
 import { Body, Controller, Headers, Post, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { MarketplaceAccounts } from '../members/marketplace-account.service';
 import { InternalServiceGuard } from './internal-service.guard';
 import { ResolveBusinessTenantDto } from './resolve-business-tenant.dto';
+import { BusinessTenantRegistryService } from '../businesses/business-tenant-registry.service';
 
 @ApiExcludeController()
 @Controller('internal/business-tenants')
 @UseGuards(InternalServiceGuard)
 export class InternalBusinessTenantsController {
-  constructor(private readonly marketplace: MarketplaceAccounts) {}
+  constructor(private readonly tenants: BusinessTenantRegistryService) {}
 
   @Post('resolve')
   resolve(
     @Headers('authorization') authorization: string | undefined,
     @Body() input: ResolveBusinessTenantDto,
   ) {
-    return this.marketplace.resolveBusinessTenant(authorization, input.businessId, input.businessName);
+    return this.tenants.resolve({
+      authorization,
+      businessId: input.businessId,
+      businessCode: input.businessCode,
+      businessName: input.businessName,
+    });
   }
 }

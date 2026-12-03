@@ -28,7 +28,18 @@ export function configuredProducerPriceRange(product: PriceRangeSource, master?:
 
 interface OfferEntry {
   memberId: Types.ObjectId;
-  offer: { productId: Types.ObjectId; price: number; stock: number; reservedStock?: number; unit: string; harvestDate?: string; locationId?: Types.ObjectId };
+  offer: {
+    productId: Types.ObjectId;
+    price: number;
+    stock: number;
+    reservedStock?: number;
+    unit: string;
+    harvestDate?: string;
+    locationId?: Types.ObjectId;
+    businessProductId?: string;
+    isActive?: boolean;
+    source?: string;
+  };
 }
 
 interface Producer {

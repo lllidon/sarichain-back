@@ -30,6 +30,7 @@ interface OfferEntry {
   memberId: Types.ObjectId;
   offer: {
     productId: Types.ObjectId;
+    businessId?: string;
     price: number;
     stock: number;
     reservedStock?: number;
@@ -82,6 +83,15 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
   }, { projection: { title: 1, details: 1, 'location.latitude': 1, 'location.longitude': 1 } }).toArray() : [];
   const locations = new Map(locationRows.map(location => [String(location._id), location]));
 
+  const businessIds = [...new Set(rows.flatMap(row => {
+    const id = String(row.offer.businessId ?? '');
+    return /^[a-f\\d]{24}$/i.test(id) ? [id] : [];
+  }))].map(id => new Types.ObjectId(id));
+  const businessRows = businessIds.length ? await db.collection<{ _id: Types.ObjectId; name?: string; status?: string }>('business_tenants').find({
+    _id: { $in: businessIds }, status: 'active',
+  }, { projection: { name: 1 } }).toArray() : [];
+  const businesses = new Map(businessRows.map(business => [String(business._id), String(business.name ?? '')]));
+
   const members = await db.collection<Producer>('members').find({
     _id: { $in: rows.map(row => row.memberId) },
     isActive: { $ne: false },
@@ -93,7 +103,9 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
   const seen = new Set<string>();
   for (const row of rows) {
     const productId = String(row.offer.productId);
-    const key = productId + ':' + row.memberId;
+    const businessId = String(row.offer.businessId ?? '');
+    if (businessId && !businesses.has(businessId)) continue;
+    const key = productId + ':' + row.memberId + ':' + businessId;
     const producer = producers.get(String(row.memberId));
     if (!producer || seen.has(key)) continue;
     seen.add(key);
@@ -106,7 +118,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       ? (Number(row.offer.sourcePriceMinor) / 10) / rateTomanPerKarsha
       : row.offer.price;
     offers.push({
-      id: String(row._id), sellerId: String(row.memberId), name: producer.organization || producer.fullName, city: producer.city,
+      id: String(row._id), sellerId: String(row.memberId), name: businesses.get(businessId) || producer.organization || producer.fullName, city: producer.city,
       price: liveKarshaPrice, stock: Math.max(0, row.offer.stock - (row.offer.reservedStock ?? 0)),
       totalStock: row.offer.stock, reservedStock: row.offer.reservedStock ?? 0,
       unit: row.offer.unit, harvestDate: row.offer.harvestDate,

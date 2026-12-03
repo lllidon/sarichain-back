@@ -1,8 +1,8 @@
 import { Connection, Types } from 'mongoose';
 
-export const CUSTOMER_PRICE_MARKUP_RATE = 0.15;
+export const CUSTOMER_PRICE_MARKUP_RATE = 0.05;
 export function customerFacingPrice(producerPrice: number) {
-  return Math.round(producerPrice * (1 + CUSTOMER_PRICE_MARKUP_RATE) * 1_000_000) / 1_000_000;
+  return Math.ceil(producerPrice * (1 + CUSTOMER_PRICE_MARKUP_RATE) * 1_000_000) / 1_000_000;
 }
 
 export interface ProducerPriceRange { min: number; max: number }
@@ -39,6 +39,8 @@ interface OfferEntry {
     businessProductId?: string;
     isActive?: boolean;
     source?: string;
+    sourcePriceMinor?: number;
+    sourceCurrencyCode?: string;
   };
 }
 
@@ -61,6 +63,19 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
   }, { projection: { memberId: 1, offer: 1 } }).sort({ createdAt: -1, _id: -1 }).toArray();
   if (!rows.length) return new Map<string, PublicOffer[]>();
 
+  const hasRialAccountingOffers = rows.some(row =>
+    row.offer.source === 'business_accounting' &&
+    row.offer.sourceCurrencyCode === 'IRR' &&
+    Number.isSafeInteger(Number(row.offer.sourcePriceMinor)) &&
+    Number(row.offer.sourcePriceMinor) > 0,
+  );
+  const activeRate = hasRialAccountingOffers
+    ? await db.collection<{ rateTomanPerKarsha?: number }>('financial_rate_versions').findOne(
+        { status: 'active' },
+        { sort: { effectiveFrom: -1 }, projection: { rateTomanPerKarsha: 1 } },
+      )
+    : null;
+  const rateTomanPerKarsha = Number(activeRate?.rateTomanPerKarsha);
   const locationIds = rows.flatMap(row => row.offer.locationId ? [row.offer.locationId] : []);
   const locationRows = locationIds.length ? await db.collection('web_workspace_entries').find({
     _id: { $in: locationIds }, section: 'orchards',
@@ -83,9 +98,16 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
     if (!producer || seen.has(key)) continue;
     seen.add(key);
     const offers = grouped.get(productId) ?? [];
+    const isRialAccountingOffer = row.offer.source === 'business_accounting' &&
+      row.offer.sourceCurrencyCode === 'IRR' &&
+      Number.isSafeInteger(Number(row.offer.sourcePriceMinor)) &&
+      Number(row.offer.sourcePriceMinor) > 0;
+    const liveKarshaPrice = isRialAccountingOffer && Number.isFinite(rateTomanPerKarsha) && rateTomanPerKarsha > 0
+      ? (Number(row.offer.sourcePriceMinor) / 10) / rateTomanPerKarsha
+      : row.offer.price;
     offers.push({
       id: String(row._id), sellerId: String(row.memberId), name: producer.organization || producer.fullName, city: producer.city,
-      price: row.offer.price, stock: Math.max(0, row.offer.stock - (row.offer.reservedStock ?? 0)),
+      price: liveKarshaPrice, stock: Math.max(0, row.offer.stock - (row.offer.reservedStock ?? 0)),
       totalStock: row.offer.stock, reservedStock: row.offer.reservedStock ?? 0,
       unit: row.offer.unit, harvestDate: row.offer.harvestDate,
       ...(row.offer.locationId && locations.has(String(row.offer.locationId)) && {

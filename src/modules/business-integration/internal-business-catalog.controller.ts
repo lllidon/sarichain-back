@@ -127,8 +127,8 @@ export class InternalBusinessCatalogController implements OnModuleInit {
     const allowedCategories: string[] = Array.isArray(member.allowedProductCategoryIds)
       ? member.allowedProductCategoryIds.map(String)
       : [];
-    if (!allowedCategories.includes(String(product.categoryId))) {
-      throw new ForbiddenException('این دسته‌بندی در مجوز فعالیت تولیدی کسب‌وکار قرار ندارد.');
+    if (!await this.isCategoryAllowed(product.categoryId, allowedCategories)) {
+      throw new ForbiddenException('این دسته‌بندی و دسته‌بندی‌های بالادستی آن در مجوز فعالیت تولیدی کسب‌وکار قرار ندارند.');
     }
 
     const priceMinor = Number(input.priceMinor);
@@ -158,8 +158,8 @@ export class InternalBusinessCatalogController implements OnModuleInit {
       throw new ConflictException('برای انتشار قیمت در بازارگاه، ابتدا نرخ فعال کارسا را در هسته دهات تأیید و منتشر کنید.');
     }
 
-    // Business prices are stored in Rial; the marketplace uses Karsha.
-    // 10 Rial = 1 Toman. The storefront applies its existing 15% customer markup.
+    // Keep the original Rial price for live conversion at marketplace display time.
+    // 10 Rial = 1 Toman. The stored Karsha value is a compatibility/fallback snapshot.
     const priceKarsha = Math.round((priceMinor / 10 / rateTomanPerKarsha) * 10_000) / 10_000;
     const range = configuredProducerPriceRange(product as any);
     if (!Number.isFinite(priceKarsha) || priceKarsha <= 0 ||
@@ -179,6 +179,8 @@ export class InternalBusinessCatalogController implements OnModuleInit {
       sku: product.sku,
       unit,
       price: priceKarsha,
+      sourcePriceMinor: priceMinor,
+      sourceCurrencyCode: currencyCode,
       stock: totalStock,
       reservedStock,
       isActive: true,
@@ -213,6 +215,18 @@ export class InternalBusinessCatalogController implements OnModuleInit {
       stock,
       unit,
     };
+  }
+
+  private async isCategoryAllowed(categoryId: unknown, allowedCategoryIds: string[]) {
+    const allowed = new Set(allowedCategoryIds.map(String));
+    let currentId = String(categoryId ?? '');
+    for (let depth = 0; currentId && depth < 3; depth++) {
+      if (allowed.has(currentId)) return true;
+      if (!isObjectIdOrHexString(currentId)) return false;
+      const category = await this.categories.findById(currentId).select('parentId').lean().exec();
+      currentId = category?.parentId ? String(category.parentId) : '';
+    }
+    return false;
   }
 
   @Get(':collection')

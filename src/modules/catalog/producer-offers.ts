@@ -65,7 +65,10 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
   const locations = new Map(locationRows.map(location => [String(location._id), location]));
 
   const members = await db.collection<Producer>('members').find({
-    _id: { $in: rows.map(row => row.memberId) }, isActive: { $ne: false }, producerType: { $type: 'string', $ne: '' },
+    _id: { $in: rows.map(row => row.memberId) },
+    isActive: { $ne: false },
+    producerType: { $type: 'string', $ne: '' },
+    'sellerReview.status': 'approved',
   }, { projection: { fullName: 1, organization: 1, city: 1, province: 1 } }).toArray();
   const producers = new Map(members.map(member => [String(member._id), member]));
   const grouped = new Map<string, PublicOffer[]>();

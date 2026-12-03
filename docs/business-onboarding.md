@@ -6,7 +6,7 @@
 2. The application is stored centrally with status submitted. Province and city names are resolved from the Core reference-data collections; client-supplied names are not trusted.
 3. A Core administrator reviews it through GET /admin/business-applications and PATCH /admin/business-applications/:id/review.
 4. On approval, Core reserves the requested unique three-letter code and creates a BusinessTenant and an owner BusinessMembership. If the requested code is already taken, the administrator should request a different code from the applicant.
-5. Core calls POST /internal/tenants/provision on the Business API. The route is registered by TenancyModule. The Business API opens the registered cluster/database and runs idempotent tenant bootstrap.
+5. Core calls POST /api/internal/tenants/provision on the Business API (the Business API applies the global `api` prefix in `src/main.ts`). The route is registered by TenancyModule. The Business API opens the registered cluster/database and runs idempotent tenant bootstrap.
 6. Only after provisioning succeeds does the tenant become active. If it fails, the application and tenant remain in provisioning_failed; an administrator can retry with POST /admin/business-applications/:id/provision.
 
 ## Central collections
@@ -47,7 +47,7 @@ Administrator endpoints require the existing Core access token and AdminGuard. D
 ## Environment
 
 Core API:
-- BUSINESS_BACKEND_URL=http://127.0.0.1:3101
+- BUSINESS_BACKEND_URL=http://127.0.0.1:3101 (base origin only; the Core service appends `/api/internal/tenants/provision`)
 - BUSINESS_PROVISIONING_TOKEN=random secret, at least 32 bytes
 - BUSINESS_TENANT_CLUSTER_ID=default
 - BUSINESS_APPLICATION_DOCUMENT_ENCRYPTION_KEY=64 hexadecimal characters (32 random bytes)

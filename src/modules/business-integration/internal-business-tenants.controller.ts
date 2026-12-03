@@ -15,6 +15,6 @@ export class InternalBusinessTenantsController {
     @Headers('authorization') authorization: string | undefined,
     @Body() input: ResolveBusinessTenantDto,
   ) {
-    return this.marketplace.resolveBusinessTenant(authorization, input.businessId);
+    return this.marketplace.resolveBusinessTenant(authorization, input.businessId, input.businessName);
   }
 }

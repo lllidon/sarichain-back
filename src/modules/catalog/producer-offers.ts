@@ -47,6 +47,9 @@ interface Producer {
   organization?: string;
   city?: string;
   province?: string;
+  producerType?: string;
+  isActive?: boolean;
+  sellerReview?: { status?: string };
 }
 
 export async function producerOffers(db: NonNullable<Connection['db']>, productIds: string[]) {

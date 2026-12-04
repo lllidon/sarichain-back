@@ -9,7 +9,7 @@ import { CatalogQueryDto } from './catalog-query.dto';
 import { configuredProducerPriceRange, customerFacingPrice, producerOffers } from './producer-offers';
 
 const fields = 'name slug imageUrl thumbnailUrl shortDescription description';
-const productFields = fields + ' sku kind categoryId brandId masterId basePrice price saleUnit saleUnits gallery maxOrderQuantity priceAdjustment options physical';
+const productFields = fields + ' sku kind categoryId brandId masterId basePrice price saleUnit saleUnitCode saleUnits gallery maxOrderQuantity priceAdjustment options physical';
 
 @ApiTags('web')
 @Controller('web')

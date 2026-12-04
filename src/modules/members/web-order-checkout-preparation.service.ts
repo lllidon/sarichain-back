@@ -99,6 +99,8 @@ export class WebOrderCheckoutPreparationService {
       const offer = offerId ? availableOffers.find(item => item.id === offerId) : availableOffers.find(item => item.stock >= 1);
       if (!offer) throw new BadRequestException('عرضهٔ فروشنده در دسترس نیست.');
       if (offer.source === 'business_accounting' && (
+        !/^[a-f0-9]{24}$/i.test(String(offer.businessId ?? '')) ||
+        !/^[a-f0-9]{24}$/i.test(String(offer.businessProductId ?? '')) ||
         offer.sourceCurrencyCode !== 'IRR' || !Number.isSafeInteger(Number(offer.sourcePriceMinor)) ||
         Number(offer.sourcePriceMinor) <= 0 || !Number.isFinite(Number(offer.exchangeRateTomanPerKarsha)) ||
         Number(offer.exchangeRateTomanPerKarsha) <= 0

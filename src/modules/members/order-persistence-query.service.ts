@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import { OrderPersistenceBaseService } from './order-persistence.base';
 
 @Injectable()
@@ -54,6 +55,14 @@ export class OrderPersistenceQueryService extends OrderPersistenceBaseService {
     }, {} as Record<string, number>);
     const terminal = new Set(['creating', 'completed', 'returned', 'refunded', 'cancelled', 'canceled']);
     const current = Object.entries(counts).reduce((sum, [key, value]) => sum + (terminal.has(key) ? 0 : value), 0);
+    await this.db.collection<any>('orderListDiagnostics').insertOne({
+      queryId: randomUUID(), memberId, status: status ?? 'all', page, limit,
+      returnedCount: headers.length, total,
+      returnedOrderNumbers: headers.map(order => order.orderNumber).filter((value): value is string => typeof value === 'string'),
+      statusCounts: counts, queriedAt: new Date(),
+    }).catch(error => {
+      console.error('[order-list-trace] failed to persist list diagnostic:', error?.message ?? error);
+    });
     return {
       items: headers.map(order => {
         const { producerSubtotal, delivery, ...customerOrder } = order;
@@ -79,6 +88,84 @@ export class OrderPersistenceQueryService extends OrderPersistenceBaseService {
         total,
       },
       total, page, limit,
+    };
+  }
+
+  async diagnostics(memberId: Types.ObjectId) {
+    await this.ensureIndexes();
+    const actorFilter = {
+      $or: [{ 'actor.id': memberId }, { 'actor.id': memberId.toString() }],
+      'actor.type': 'member',
+    };
+    const [logs, latestOrders, lastListQuery] = await Promise.all([
+      this.db.collection<any>('orderProcessingLogs')
+        .find(actorFilter).sort({ occurredAt: -1, _id: -1 }).limit(200).toArray(),
+      this.db.collection<any>('orders')
+        .find({ memberId }, { projection: { orderNumber: 1, status: 1, createdAt: 1, updatedAt: 1 } })
+        .sort({ createdAt: -1, _id: -1 }).limit(8).toArray(),
+      this.db.collection<any>('orderListDiagnostics')
+        .findOne({ memberId }, { sort: { queriedAt: -1 } }),
+    ]);
+
+    const groups = new Map<string, any[]>();
+    for (const log of logs) {
+      const key = String(log.correlationId || log.orderId || 'unknown');
+      const group = groups.get(key) ?? [];
+      group.push(log);
+      groups.set(key, group);
+    }
+    const orderIds = [...new Set(logs.map(log => String(log.orderId || ''))
+      .filter(id => /^[a-f\\d]{64}$/i.test(id)))];
+    const persistedOrders = orderIds.length
+      ? await this.db.collection<any>('orders').find(
+          { _id: { $in: orderIds }, memberId },
+          { projection: { orderNumber: 1, status: 1, createdAt: 1, updatedAt: 1 } },
+        ).toArray()
+      : [];
+    const orderById = new Map(persistedOrders.map(order => [String(order._id), order]));
+    const attempts = [...groups.values()].map(group => {
+      const chronological = [...group].sort((a, b) =>
+        new Date(a.occurredAt || 0).getTime() - new Date(b.occurredAt || 0).getTime());
+      const first = chronological[0];
+      const last = chronological[chronological.length - 1];
+      const order = orderById.get(String(first.orderId || ''));
+      const failed = chronological.findLast(log => log.status === 'failed');
+      return {
+        orderNumber: order?.orderNumber ?? null,
+        orderStatus: order?.status ?? null,
+        state: failed ? 'failed' : order ? 'saved' : 'in_progress',
+        startedAt: first.occurredAt,
+        lastEventAt: last.occurredAt,
+        error: failed?.error ?? null,
+        stages: chronological.slice(-20).map(log => ({
+          stage: String(log.stage || 'unknown'),
+          status: String(log.status || 'unknown'),
+          occurredAt: log.occurredAt,
+          error: log.status === 'failed' ? log.error ?? null : null,
+        })),
+      };
+    }).sort((a, b) =>
+      new Date(b.lastEventAt || 0).getTime() - new Date(a.lastEventAt || 0).getTime()
+    ).slice(0, 8);
+
+    return {
+      attempts,
+      latestOrders: latestOrders.map(order => ({
+        orderNumber: order.orderNumber ?? null,
+        status: order.status ?? 'unknown',
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+      })),
+      lastListQuery: lastListQuery ? {
+        status: lastListQuery.status,
+        page: lastListQuery.page,
+        limit: lastListQuery.limit,
+        returnedCount: lastListQuery.returnedCount,
+        total: lastListQuery.total,
+        returnedOrderNumbers: lastListQuery.returnedOrderNumbers ?? [],
+        statusCounts: lastListQuery.statusCounts ?? {},
+        queriedAt: lastListQuery.queriedAt,
+      } : null,
     };
   }
 

@@ -95,23 +95,27 @@ export class InternalBusinessOrdersController {
     const orderIds = [...linesByOrder.keys()];
     if (!orderIds.length) return { items: [], total: 0 };
 
-    const orders = await this.db.collection<any>('orders').find({
+    const metaPath = 'businessSync.' + businessId + '.status';
+    const metaRows = await this.db.collection<any>('orderMeta').find({
       _id: { $in: orderIds },
+      [metaPath]: { $ne: 'synced' },
+    }).toArray();
+    const metaByOrder = new Map(metaRows.map(row => [String(row._id), row]));
+    const eligibleOrderIds = orderIds.filter(orderId => metaByOrder.get(orderId)?.businessSync?.[businessId]?.status !== 'synced');
+    if (!eligibleOrderIds.length) return { items: [], total: 0 };
+
+    const orders = await this.db.collection<any>('orders').find({
+      _id: { $in: eligibleOrderIds },
       status: { $nin: ['creating', 'cancelled', 'canceled', 'returned', 'refunded', 'completed'] },
     }).sort({ createdAt: 1, _id: 1 }).limit(safeLimit).toArray();
     if (!orders.length) return { items: [], total: 0 };
 
-    const visibleIds = orders.map(order => String(order._id));
-    const [metaRows, buyerIds] = await Promise.all([
-      this.db.collection<any>('orderMeta').find({ _id: { $in: visibleIds } }).toArray(),
-      Promise.resolve([...new Set(orders.map(order => String(order.memberId)).filter(isObjectIdOrHexString))]),
-    ]);
+    const buyerIds = [...new Set(orders.map(order => String(order.memberId)).filter(isObjectIdOrHexString))];
     const buyerObjectIds = buyerIds.map(id => new Types.ObjectId(id));
     const buyers = buyerObjectIds.length
       ? await this.db.collection<any>('members').find({ _id: { $in: buyerObjectIds } },
           { projection: { fullName: 1, organization: 1, phone: 1, email: 1, city: 1, province: 1, address: 1 } }).toArray()
       : [];
-    const metaByOrder = new Map(metaRows.map(row => [String(row._id), row]));
     const buyerById = new Map(buyers.map(row => [String(row._id), row]));
     const items: any[] = [];
 

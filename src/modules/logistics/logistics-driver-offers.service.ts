@@ -112,14 +112,46 @@ export class LogisticsDriverOffersService {
     const shipmentOrderNumbers = new Map(
       shipmentOrderRows.map(order => [String(order._id), String(order.orderNumber ?? order._id)]),
     );
-    const publicPoints = (points: any[]) => (Array.isArray(points) ? points : []).map(point => ({
+    const publicPoint = (point: any) => ({
       label: String(point?.label ?? point?.title ?? ''),
       city: String(point?.city ?? ''),
       province: String(point?.province ?? ''),
-    }));
+      latitude: Number.isFinite(Number(point?.latitude)) ? Number(point.latitude) : null,
+      longitude: Number.isFinite(Number(point?.longitude)) ? Number(point.longitude) : null,
+    });
+    const publicPoints = (points: any[]) => (Array.isArray(points) ? points : []).map(publicPoint);
     const shipmentOrderLabels = (shipment: any) => (shipment.orderIds ?? []).map((id: string) =>
       shipmentOrderNumbers.get(String(id)) ?? String(id).slice(-8),
     );
+    const vehicleRecommendation = (match: any, weightKg: number, volumeM3: number) => ({
+      vehicleType: match.vehicleType,
+      model: match.model,
+      capacityKg: match.capacityKg,
+      capacityM3: match.capacityM3,
+      weightUtilizationPercent: Math.round(weightKg / match.capacityKg * 1000) / 10,
+      volumeUtilizationPercent: Math.round(volumeM3 / match.capacityM3 * 1000) / 10,
+      utilizationPercent: Math.round(Math.max(
+        weightKg / match.capacityKg, volumeM3 / match.capacityM3,
+      ) * 1000) / 10,
+      remainingWeightKg: Math.max(0, Math.round((match.capacityKg - weightKg) * 10) / 10),
+      remainingVolumeM3: Math.max(0, Math.round((match.capacityM3 - volumeM3) * 1000) / 1000),
+    });
+    const cargoSummary = (cargo: any) => ({
+      weightKg: cargo.weightKg,
+      volumeM3: cargo.volumeM3,
+      billableWeightKg: cargo.billableWeightKg,
+      refrigerated: Boolean(cargo.refrigerated),
+      fragile: Boolean(cargo.fragile),
+      temperatureBand: cargo.temperatureBand,
+      pickups: publicPoints(cargo.pickups),
+      destinations: [publicPoint(cargo.destination)],
+      pickupCount: cargo.pickups.length,
+      destinationCount: 1,
+      originProvince: cargo.originProvince,
+      destinationProvince: cargo.destinationProvince,
+      pickupText: cargo.pickupText,
+      destinationText: cargo.destinationText,
+    });
 
     // Query payment eligibility only for the current page of ready orders.
     const readyOrderIds = orders.map(order => String(order._id));
@@ -191,7 +223,10 @@ export class LogisticsDriverOffersService {
         pendingSingleOrders.push({
           orderId: cargo.orderId,
           orderNumber: cargo.orderNumber,
+          ...cargoSummary(cargo),
           vehicleType: vehicle.vehicleType,
+          vehicleRecommendation: vehicleRecommendation(vehicle, cargo.billableWeightKg, cargo.volumeM3),
+          consolidationStatus: 'waiting_for_aggregation',
           reason: aggregationWindowApplies ? 'interprovincial_aggregation_window' : 'single_fallback_window',
           waitMinutesRemaining,
           availableAt: new Date(cargo.createdAt.getTime() + fallbackMinutes * 60000),
@@ -200,11 +235,13 @@ export class LogisticsDriverOffersService {
       }
 
       singleOrders.push({
-        orderId: cargo.orderId, orderNumber: cargo.orderNumber, weightKg: cargo.weightKg,
-        volumeM3: cargo.volumeM3, billableWeightKg: cargo.billableWeightKg,
-        refrigerated: cargo.refrigerated, fragile: cargo.fragile,
-        pickupCount: cargo.pickups.length, destination: cargo.destination,
-        customerFreightKar: cargo.deliveryFeeKar, vehicleType: vehicle.vehicleType,
+        orderId: cargo.orderId,
+        orderNumber: cargo.orderNumber,
+        ...cargoSummary(cargo),
+        customerFreightKar: cargo.deliveryFeeKar,
+        vehicleType: vehicle.vehicleType,
+        vehicleRecommendation: vehicleRecommendation(vehicle, cargo.billableWeightKg, cargo.volumeM3),
+        consolidationStatus: 'single_available',
       });
       diagnostics.offeredAsSingle++;
     }
@@ -232,7 +269,9 @@ export class LogisticsDriverOffersService {
         orderNumbers: shipmentOrderLabels(shipment),
         customerFreightTotalKar: shipment.financials.customerFreightTotalKar,
         driverPayoutTotalKar: shipment.financials.driverPayoutTotalKar,
-        vehicleType: match.vehicleType, expiresAt: shipment.expiresAt,
+        vehicleType: match.vehicleType,
+        vehicleRecommendation: vehicleRecommendation(match, Number(shipment.totalBillableWeightKg), Number(shipment.totalVolumeM3)),
+        expiresAt: shipment.expiresAt,
       });
     }
     const activeConsolidatedShipments = assignedShipments.map(shipment => ({

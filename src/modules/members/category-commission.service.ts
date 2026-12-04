@@ -57,7 +57,7 @@ export class CategoryCommissionService {
     return {
       items: categories.map(category => {
         const ownPolicy = policyById.get(String(category._id));
-        let cursor = category;
+        let cursor: any = category;
         let source: any = null;
         while (cursor) {
           const policy = policyById.get(String(cursor._id));

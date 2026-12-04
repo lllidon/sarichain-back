@@ -33,18 +33,27 @@ export class KarshaWalletMutationService extends KarshaLedgerBaseService {
       }
       const member = await this.members.findOne({ _id: memberObjectId }, { session });
       if (!member) throw new NotFoundException('عضو پیدا نشد.');
+      if (member.currencyChangeLock) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ کمی بعد دوباره تلاش کنید.');
       if (options.markOnboarding && member.onboardingKarshaAwardedAt) {
         return { duplicate: true, alreadyAwarded: true, balance: Number(member.karshaBalance ?? 0) };
       }
       const now = new Date();
       const lotId = new Types.ObjectId();
       const balance = roundKarsha(Number(member.karshaBalance ?? 0) + amount);
-      await this.lots.insertOne({ _id: lotId, memberId: memberObjectId, source: options.kind || 'credit',
-        originalAmount: amount, remainingAmount: amount, createdAt: now, anchorAt: now, decayPeriods: 0,
-        nextDecayAt: addMonthiversary(now, 1), status: 'active', createdBy: options.actor || null }, { session });
+      const decayExempt = member.currencyPreference === 'IRR';
       const update: Record<string, unknown> = { $inc: { karshaBalance: amount }, $set: { updatedAt: now } };
       if (options.markOnboarding) update.$set = { updatedAt: now, onboardingKarshaAwardedAt: now };
-      await this.members.updateOne({ _id: memberObjectId }, update, { session });
+      const credited = await this.members.updateOne({ _id: memberObjectId, currencyChangeLock: { $ne: true } }, update, { session });
+      if (!credited.modifiedCount) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ تراکنش دوباره تلاش شود.');
+      try {
+        await this.lots.insertOne({ _id: lotId, memberId: memberObjectId, source: options.kind || 'credit',
+          originalAmount: amount, remainingAmount: amount, createdAt: now, anchorAt: now, decayPeriods: 0,
+          decayExempt, nextDecayAt: decayExempt ? null : addMonthiversary(now, 1),
+          status: 'active', createdBy: options.actor || null }, { session });
+      } catch (error) {
+        await this.members.updateOne({ _id: memberObjectId }, { $inc: { karshaBalance: -amount }, $set: { updatedAt: new Date() } }, { session });
+        throw error;
+      }
       const transaction = { _id: new Types.ObjectId(), memberId: memberObjectId, lotId, type: options.kind || 'credit',
         amount, balanceAfter: balance, reason: options.reason.trim(), actor: options.actor || null,
         idempotencyKey: options.idempotencyKey, createdAt: now, rateTomanPerKarsha: policy.rateTomanPerKarsha ?? null };
@@ -82,6 +91,7 @@ export class KarshaWalletMutationService extends KarshaLedgerBaseService {
       }
       const member = await this.members.findOne({ _id: memberObjectId }, { session });
       if (!member) throw new NotFoundException('عضو پیدا نشد.');
+      if (member.currencyChangeLock) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ کمی بعد دوباره تلاش کنید.');
       const balanceBefore = roundKarsha(Number(member.karshaBalance ?? 0));
       if (balanceBefore + 1 / PRECISION < amount) throw new BadRequestException('موجودی کارسا کافی نیست.');
       let lots = await this.lots.find({ memberId: memberObjectId, remainingAmount: { $gt: 0 } }, { session }).sort({ createdAt: 1, _id: 1 }).toArray();
@@ -104,7 +114,7 @@ export class KarshaWalletMutationService extends KarshaLedgerBaseService {
       }
       if (remaining > 1 / PRECISION) throw new ConflictException('تخصیص FIFO کامل نشد؛ موجودی و سهمیه‌ها نیازمند تطبیق هستند.');
       const balanceAfter = roundKarsha(balanceBefore - amount);
-      const changed = await this.members.updateOne({ _id: memberObjectId, karshaBalance: { $gte: amount } },
+      const changed = await this.members.updateOne({ _id: memberObjectId, currencyChangeLock: { $ne: true }, karshaBalance: { $gte: amount } },
         { $inc: { karshaBalance: -amount }, $set: { updatedAt: new Date() } }, { session });
       if (!changed.modifiedCount) throw new ConflictException('موجودی هم‌زمان تغییر کرده است؛ دوباره تلاش کنید.');
       const transaction = { _id: new Types.ObjectId(), memberId: memberObjectId, type: options.type || 'debit',

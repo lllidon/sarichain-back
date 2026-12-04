@@ -91,6 +91,7 @@ export class OrderPersistenceCreateService extends OrderPersistenceBaseService {
           ...(item.businessProductId && { businessProductId: item.businessProductId }),
           ...(Number.isSafeInteger(item.producerPriceMinor) && { producerPriceMinor: item.producerPriceMinor }),
           ...(item.producerCurrencyCode && { producerCurrencyCode: item.producerCurrencyCode }),
+          ...(Number.isFinite(Number(item.exchangeRateTomanPerKarsha)) && Number(item.exchangeRateTomanPerKarsha) > 0 && { exchangeRateTomanPerKarsha: Number(item.exchangeRateTomanPerKarsha) }),
           commissionCategoryId: item.commissionCategoryId ?? null,
           commissionCategoryName: item.commissionCategoryName ?? null,
           commissionRateBps: item.commissionRateBps ?? 0,

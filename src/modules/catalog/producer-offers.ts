@@ -150,7 +150,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
           city: producer.city,
           province: producer.province,
         } : undefined;
-    const pickupLocationDiagnostics = {
+    const pickupLocationDiagnostics: PublicOffer['pickupLocationDiagnostics'] = {
       resolvedSource: storedPickupValid ? 'business_warehouse' : legacyLocation ? 'legacy_orchard' : 'none',
       resolvedValid: storedPickupValid || legacyPickupValid,
       stored: storedPickup ? {

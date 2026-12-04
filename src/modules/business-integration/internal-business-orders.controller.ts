@@ -1,0 +1,232 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { Connection, Types, isObjectIdOrHexString } from 'mongoose';
+import { BusinessTenantRegistryService } from '../businesses/business-tenant-registry.service';
+import { InventoryWorkflowService } from '../members/inventory-workflow.service';
+import { InternalServiceGuard } from './internal-service.guard';
+
+@ApiExcludeController()
+@Controller('internal/business-orders')
+@UseGuards(InternalServiceGuard)
+export class InternalBusinessOrdersController {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly businessTenants: BusinessTenantRegistryService,
+    private readonly inventory: InventoryWorkflowService,
+  ) {}
+
+  private get db() {
+    if (!this.connection.db) throw new Error('MongoDB is not connected.');
+    return this.connection.db;
+  }
+
+  private async resolveBusiness(businessId: string) {
+    if (!isObjectIdOrHexString(businessId)) throw new BadRequestException('شناسه کسب‌وکار معتبر نیست.');
+    const descriptor = await this.businessTenants.resolve({ businessId });
+    const coreMemberId = String(descriptor.business?.coreMemberId ?? '');
+    if (!isObjectIdOrHexString(coreMemberId)) throw new ForbiddenException('حساب مالک کسب‌وکار در دهات معتبر نیست.');
+    await this.businessTenants.assertTenantOwner(businessId, coreMemberId);
+    return { descriptor, coreMemberId };
+  }
+
+  private async getBusinessOfferIds(businessId: string, coreMemberId: string) {
+    const filter: any = {
+      section: 'products',
+      memberId: new Types.ObjectId(coreMemberId),
+      $or: [
+        { 'offer.businessId': businessId },
+        ...(businessId === coreMemberId ? [{ 'offer.businessId': { $exists: false } }] : []),
+      ],
+    };
+    const rows = await this.db.collection<any>('web_workspace_entries')
+      .find(filter, { projection: { _id: 1, offer: 1 } }).toArray();
+    return rows;
+  }
+
+  private async assertOrderBelongsToBusiness(orderId: string, businessId: string, coreMemberId: string, offerIds: string[]) {
+    const lineFilter: any = {
+      orderId,
+      sellerId: coreMemberId,
+      $or: [
+        ...(offerIds.length ? [{ offerId: { $in: offerIds } }] : []),
+        { businessId },
+      ],
+    };
+    const count = await this.db.collection<any>('orderItems').countDocuments(lineFilter);
+    if (!count) throw new NotFoundException('این سفارش برای کسب‌وکار انتخاب‌شده ثبت نشده است.');
+    return count;
+  }
+
+  @Get(':businessId')
+  async list(@Param('businessId') businessId: string, @Query('limit') limitText = '100') {
+    const { coreMemberId } = await this.resolveBusiness(businessId);
+    const safeLimit = /^\d+$/.test(limitText) ? Math.min(100, Math.max(1, Number(limitText))) : 100;
+    const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
+    const offerIds = offerRows.map(row => String(row._id));
+    const offerById = new Map(offerRows.map(row => [String(row._id), row]));
+    const lineFilter: any = {
+      sellerId: coreMemberId,
+      $or: [
+        ...(offerIds.length ? [{ offerId: { $in: offerIds } }] : []),
+        { businessId },
+      ],
+    };
+    const lines = await this.db.collection<any>('orderItems')
+      .find(lineFilter).sort({ createdAt: 1, orderId: 1, lineNumber: 1 }).limit(5000).toArray();
+    const linesByOrder = new Map<string, any[]>();
+    for (const line of lines) {
+      const orderId = String(line.orderId);
+      const bucket = linesByOrder.get(orderId) ?? [];
+      bucket.push(line);
+      linesByOrder.set(orderId, bucket);
+    }
+    const orderIds = [...linesByOrder.keys()];
+    if (!orderIds.length) return { items: [], total: 0 };
+
+    const orders = await this.db.collection<any>('orders').find({
+      _id: { $in: orderIds },
+      status: { $nin: ['creating', 'cancelled', 'canceled', 'returned', 'refunded', 'completed'] },
+    }).sort({ createdAt: 1, _id: 1 }).limit(safeLimit).toArray();
+    if (!orders.length) return { items: [], total: 0 };
+
+    const visibleIds = orders.map(order => String(order._id));
+    const [metaRows, buyerIds] = await Promise.all([
+      this.db.collection<any>('orderMeta').find({ _id: { $in: visibleIds } }).toArray(),
+      Promise.resolve([...new Set(orders.map(order => String(order.memberId)).filter(isObjectIdOrHexString))]),
+    ]);
+    const buyerObjectIds = buyerIds.map(id => new Types.ObjectId(id));
+    const buyers = buyerObjectIds.length
+      ? await this.db.collection<any>('members').find({ _id: { $in: buyerObjectIds } },
+          { projection: { fullName: 1, organization: 1, phone: 1, email: 1, city: 1, province: 1, address: 1 } }).toArray()
+      : [];
+    const metaByOrder = new Map(metaRows.map(row => [String(row._id), row]));
+    const buyerById = new Map(buyers.map(row => [String(row._id), row]));
+    const items: any[] = [];
+
+    for (const order of orders) {
+      const orderId = String(order._id);
+      const meta = metaByOrder.get(orderId);
+      if (meta?.businessSync?.[businessId]?.status === 'synced') continue;
+      const buyer = buyerById.get(String(order.memberId));
+      const orderLines = linesByOrder.get(orderId) ?? [];
+      const mappedItems = orderLines.flatMap(line => {
+        const offer = offerById.get(String(line.offerId))?.offer ?? {};
+        const lineBusinessId = String(line.businessId ?? offer.businessId ?? '');
+        if (lineBusinessId && lineBusinessId !== businessId) return [];
+        const businessProductId = String(line.businessProductId ?? offer.businessProductId ?? '');
+        const sourcePriceMinor = Number(line.producerPriceMinor ?? offer.sourcePriceMinor);
+        const sourceCurrencyCode = String(line.producerCurrencyCode ?? offer.sourceCurrencyCode ?? '').toUpperCase();
+        const pickup = line.pickupLocation ?? offer.pickupLocation ?? null;
+        return [{
+          lineNumber: Number(line.lineNumber),
+          coreProductId: String(line.productId),
+          businessProductId,
+          offerId: String(line.offerId),
+          sellerId: String(line.sellerId),
+          quantity: Number(line.quantity),
+          baseQuantity: Number(line.baseQuantity ?? line.quantity),
+          unitId: String(line.unitId ?? 'unit'),
+          unitName: String(line.unitName ?? offer.unit ?? 'واحد'),
+          unitsPerPack: Number(line.unitsPerPack ?? 1),
+          name: String(line.name ?? offer.name ?? 'محصول'),
+          sku: String(line.sku ?? offer.sku ?? ''),
+          sourcePriceMinor: Number.isSafeInteger(sourcePriceMinor) ? sourcePriceMinor : null,
+          sourceCurrencyCode,
+          pickupLocation: pickup ? {
+            id: String(pickup.id ?? ''),
+            title: pickup.title ?? null,
+            details: pickup.details ?? null,
+            address: pickup.address ?? null,
+            city: pickup.city ?? null,
+            province: pickup.province ?? null,
+            latitude: pickup.latitude ?? null,
+            longitude: pickup.longitude ?? null,
+          } : null,
+        }];
+      });
+      if (!mappedItems.length) continue;
+      items.push({
+        orderId,
+        orderNumber: String(order.orderNumber ?? orderId),
+        status: String(order.status),
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+        businessId,
+        customer: {
+          memberId: String(order.memberId),
+          name: buyer?.organization || buyer?.fullName || 'مشتری دهات',
+          phone: buyer?.phone ?? null,
+          email: buyer?.email ?? null,
+          address: buyer?.address ?? null,
+          city: buyer?.city ?? order.delivery?.addressSnapshot?.city ?? null,
+          province: buyer?.province ?? order.delivery?.addressSnapshot?.province ?? null,
+        },
+        delivery: order.delivery ?? null,
+        payment: {
+          method: meta?.payment?.method ?? null,
+          status: meta?.payment?.status ?? null,
+          settlementStatus: meta?.payment?.settlementStatus ?? null,
+        },
+        items: mappedItems,
+      });
+    }
+    return { items, total: items.length };
+  }
+
+  @Post(':businessId/:orderId/reserve')
+  async reserve(@Param('businessId') businessId: string, @Param('orderId') orderId: string) {
+    const { coreMemberId } = await this.resolveBusiness(businessId);
+    if (!/^[a-f\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
+    const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
+    const offerIds = offerRows.map(row => String(row._id));
+    await this.assertOrderBelongsToBusiness(orderId, businessId, coreMemberId, offerIds);
+    const actor = { id: coreMemberId, type: 'system' as const };
+    return this.inventory.stageOrder(orderId, actor, 'business-reserve:' + businessId + ':' + orderId);
+  }
+
+  @Post(':businessId/:orderId/ack')
+  async acknowledge(
+    @Param('businessId') businessId: string,
+    @Param('orderId') orderId: string,
+    @Body() input: { externalDocumentId?: string },
+  ) {
+    const { coreMemberId } = await this.resolveBusiness(businessId);
+    if (!/^[a-f\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
+    const externalDocumentId = String(input?.externalDocumentId ?? '').trim();
+    if (!externalDocumentId || externalDocumentId.length > 120) {
+      throw new BadRequestException('شناسه فاکتور کسب‌وکار الزامی و معتبر است.');
+    }
+    const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
+    const offerIds = offerRows.map(row => String(row._id));
+    await this.assertOrderBelongsToBusiness(orderId, businessId, coreMemberId, offerIds);
+    const actor = { id: coreMemberId, type: 'system' as const };
+    const result = await this.inventory.confirmBusinessAccountingPosting(
+      orderId, businessId, coreMemberId, externalDocumentId, actor,
+      'business-accounting:' + businessId + ':' + orderId,
+    );
+    await this.db.collection<any>('orderMeta').updateOne(
+      { _id: orderId },
+      { $set: {
+        ['businessSync.' + businessId]: {
+          status: 'synced',
+          externalDocumentId,
+          syncedAt: new Date(),
+        },
+        updatedAt: new Date(),
+      } },
+    );
+    return result;
+  }
+}

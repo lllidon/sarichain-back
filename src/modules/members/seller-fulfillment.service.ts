@@ -24,7 +24,7 @@ export class SellerFulfillmentService {
     const safeLimit = Math.min(50, Math.max(1, Math.floor(limit)));
     const orderItems = this.db.collection<any>('orderItems');
     await orderItems.createIndex({ sellerId: 1, createdAt: -1, orderId: 1 }, { name: 'ix_seller_order_items_dashboard' });
-    const lines = await orderItems.find({ sellerId }).sort({ createdAt: -1, orderId: 1, lineNumber: 1 }).toArray();
+    const lines = await orderItems.find({ sellerId, $or: [{ businessId: { $exists: false } }, { businessId: null }, { businessId: '' }] }).sort({ createdAt: -1, orderId: 1, lineNumber: 1 }).toArray();
     const orderIds = [...new Set(lines.map(line => String(line.orderId)))];
     if (!orderIds.length) return { items: [], total: 0, page: safePage, limit: safeLimit, counts: { active: 0, pending: 0, accepted: 0, preparing: 0, ready: 0, handed_over: 0 } };
     const [orders, fulfillments] = await Promise.all([
@@ -82,7 +82,7 @@ export class SellerFulfillmentService {
       page: safePage, limit: safeLimit, counts };
   }
 
-  async update(memberId: Types.ObjectId, orderId: string, target: string) {
+  async update(memberId: Types.ObjectId, orderId: string, target: string, options?: { source?: 'business_panel' }) {
     if (!/^[a-f0-9]{64}$/i.test(orderId) || !SELLER_STATES.includes(target as SellerState)) {
       throw new BadRequestException('شناسه سفارش یا وضعیت انتخاب‌شده معتبر نیست.');
     }
@@ -91,8 +91,13 @@ export class SellerFulfillmentService {
     await collection.createIndex({ orderId: 1, sellerId: 1 }, { unique: true, name: 'uq_seller_fulfillment_order_seller' });
     return await runWithOptionalTransaction(this.connection, async session => {
       let response: any;
-        const ownedLines = await this.db.collection<any>('orderItems').countDocuments({ orderId, sellerId }, { session });
+        const orderItems = this.db.collection<any>('orderItems');
+        const ownedLines = await orderItems.countDocuments({ orderId, sellerId }, { session });
         if (!ownedLines) throw new NotFoundException('این سفارش برای حساب شما ثبت نشده است.');
+        const businessLines = await orderItems.countDocuments({ orderId, sellerId, businessId: { $exists: true, $nin: [null, ''] } }, { session });
+        if (businessLines && options?.source !== 'business_panel') {
+          throw new ConflictException('سفارش‌های کسب‌وکار باید از پنل اختصاصی کسب‌وکار تأیید و پردازش شوند.');
+        }
         const order = await this.db.collection<any>('orders').findOne({ _id: orderId }, { session });
         if (!order || ['cancelled', 'canceled', 'returned', 'refunded', 'completed'].includes(order.status)) {
           throw new ConflictException('این سفارش دیگر قابل پردازش نیست.');

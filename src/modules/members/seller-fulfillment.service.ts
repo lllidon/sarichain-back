@@ -121,8 +121,11 @@ export class SellerFulfillmentService {
         }
         if (target === 'accepted' && options?.source === 'business_panel') {
           const requestedDate = String(order.delivery?.dispatchDate ?? '');
-          if (/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && String(options.loadingDate) > requestedDate) {
-            throw new ConflictException('تاریخ بارگیری نمی‌تواند بعد از زمان درخواستی مشتری باشد.');
+          const today = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+          }).format(new Date());
+          if (/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && requestedDate >= today && String(options.loadingDate) > requestedDate) {
+            throw new ConflictException('تاریخ بارگیری نمی‌تواند بعد از زمان درخواستی آینده مشتری باشد.');
           }
         }
         const meta = await this.db.collection<any>('orderMeta').findOne({ _id: orderId }, { session });
@@ -133,10 +136,39 @@ export class SellerFulfillmentService {
         const current = await collection.findOne({ _id: id }, { session });
         const previous: SellerState = SELLER_STATES.includes(current?.status) ? current.status : 'pending';
         if (previous === target) {
-          if (target === 'accepted' && options?.source === 'business_panel' &&
-              (String(current?.loadingDate ?? '') !== String(options.loadingDate ?? '') ||
-               String(current?.loadingSlot ?? '') !== String(options.loadingSlot ?? ''))) {
-            throw new ConflictException('زمان بارگیری این سفارش قبلاً تأیید شده است و از این مسیر قابل تغییر نیست.');
+          if (target === 'accepted' && options?.source === 'business_panel') {
+            const hasSchedule = Boolean(current?.loadingDate && current?.loadingSlot);
+            if (!hasSchedule) {
+              const now = new Date();
+              const scheduleFields = {
+                loadingDate: options.loadingDate,
+                loadingSlot: options.loadingSlot,
+                scheduleSource: 'business_panel',
+                acceptedAt: current?.acceptedAt ?? now,
+              };
+              const scheduleUpdate = await collection.updateOne(
+                { _id: id, status: previous, ...(current?.updatedAt ? { updatedAt: current.updatedAt } : {}) },
+                { $set: { ...scheduleFields, updatedAt: now, updatedBy: memberId } },
+                { session },
+              );
+              if (!scheduleUpdate.modifiedCount) {
+                throw new ConflictException('وضعیت زمان بارگیری هم‌زمان تغییر کرده است؛ صفحه را تازه کنید.');
+              }
+              await this.db.collection<any>('sellerOrderFulfillmentEvents').insertOne({
+                orderId, sellerId, fromStatus: previous, toStatus: previous, actorId: memberId,
+                payload: { loadingDate: options.loadingDate, loadingSlot: options.loadingSlot, source: 'business_panel', scheduleOnly: true },
+                occurredAt: now, schemaVersion: 1,
+              }, { session });
+              response = {
+                orderId, status: previous, statusLabel: LABELS[previous], updatedAt: now,
+                loadingDate: options.loadingDate, loadingSlot: options.loadingSlot, idempotent: false,
+              };
+              return response;
+            }
+            if (String(current.loadingDate) !== String(options.loadingDate) ||
+                String(current.loadingSlot) !== String(options.loadingSlot)) {
+              throw new ConflictException('زمان بارگیری این سفارش قبلاً تأیید شده است و از این مسیر قابل تغییر نیست.');
+            }
           }
           response = {
             orderId, status: previous, statusLabel: LABELS[previous], idempotent: true,

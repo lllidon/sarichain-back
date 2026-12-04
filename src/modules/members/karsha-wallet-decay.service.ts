@@ -13,6 +13,8 @@ export class KarshaWalletDecayService extends KarshaLedgerBaseService {
   ) { super(connection); }
 
   async applyDueForMember(memberId: Types.ObjectId) {
+    const account = await this.members.findOne({ _id: memberId }, { projection: { currencyPreference: 1, currencyChangeLock: 1 } });
+    if (!account || account.currencyPreference === 'IRR' || account.currencyChangeLock) return;
     const now = new Date();
     while (true) {
       const due = await this.lots.findOne({ memberId, status: 'active', remainingAmount: { $gt: 0 }, nextDecayAt: { $lte: now } },
@@ -50,7 +52,7 @@ export class KarshaWalletDecayService extends KarshaLedgerBaseService {
   }
 
   async ensureLegacyLot(memberId: Types.ObjectId) {
-    const current = await this.members.findOne({ _id: memberId }, { projection: { karshaBalance: 1 } });
+    const current = await this.members.findOne({ _id: memberId }, { projection: { karshaBalance: 1, currencyPreference: 1 } });
     if (!current || Number(current.karshaBalance ?? 0) <= 0) return;
     const policy = await this.policyService.readPolicy();
     try {
@@ -75,7 +77,8 @@ export class KarshaWalletDecayService extends KarshaLedgerBaseService {
       } else {
         await this.lots.insertOne({ _id: lotId, memberId, source: 'legacy_migration',
           legacyMigrationKey: memberId.toString(), originalAmount: difference, remainingAmount: difference,
-          createdAt: now, anchorAt: now, decayPeriods: 0, nextDecayAt: addMonthiversary(now, 1),
+          createdAt: now, anchorAt: now, decayPeriods: 0, decayExempt: member.currencyPreference === 'IRR',
+          nextDecayAt: member.currencyPreference === 'IRR' ? null : addMonthiversary(now, 1),
           status: 'active', createdBy: 'system' }, { session });
       }
       await this.ledger.insertOne({ _id: new Types.ObjectId(), memberId, lotId, type: 'migration',

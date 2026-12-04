@@ -101,6 +101,7 @@ export class CatalogEntryWriteService {
     const commerceFields = {
       ...(input.price !== undefined && { price: input.price }),
       ...(input.saleUnit !== undefined && { saleUnit: input.saleUnit.trim() }),
+      ...(input.saleUnitCode !== undefined && { saleUnitCode: input.saleUnitCode.trim().toLowerCase() }),
       ...(input.saleUnits !== undefined && { saleUnits: input.saleUnits }),
       ...(input.gallery !== undefined && { gallery: input.gallery }),
       ...(input.maxOrderQuantity !== undefined && { maxOrderQuantity: input.maxOrderQuantity }),

@@ -33,6 +33,10 @@ interface BusinessOfferSyncInput {
   currencyCode?: string;
   stock?: number;
   unit?: string;
+  pickupLocation?: {
+    id?: string; title?: string; details?: string; address?: string; city?: string; province?: string;
+    latitude?: number; longitude?: number;
+  } | null;
   isActive?: boolean;
 }
 
@@ -156,6 +160,20 @@ export class InternalBusinessCatalogController implements OnModuleInit {
       throw new BadRequestException('واحد پایه محصول معتبر نیست.');
     }
 
+    const pickupLocation = input.pickupLocation ?? null;
+    if (pickupLocation && (
+      !isObjectIdOrHexString(pickupLocation.id ?? '') ||
+      typeof pickupLocation.title !== 'string' || !pickupLocation.title.trim() || pickupLocation.title.length > 120 ||
+      !Number.isFinite(pickupLocation.latitude) || Math.abs(Number(pickupLocation.latitude)) > 90 ||
+      !Number.isFinite(pickupLocation.longitude) || Math.abs(Number(pickupLocation.longitude)) > 180 ||
+      ['details', 'address', 'city', 'province'].some(key => {
+        const value = pickupLocation[key as keyof typeof pickupLocation];
+        return value !== undefined && (typeof value !== 'string' || value.length > 1000);
+      })
+    )) {
+      throw new BadRequestException('موقعیت انبار برای بارگیری معتبر نیست.');
+    }
+
     const activeRate = await db.collection<any>('financial_rate_versions').findOne(
       { status: 'active' },
       { sort: { effectiveFrom: -1 } },
@@ -191,6 +209,16 @@ export class InternalBusinessCatalogController implements OnModuleInit {
       sourceCurrencyCode: currencyCode,
       stock: totalStock,
       reservedStock,
+      pickupLocation: pickupLocation ? {
+        id: String(pickupLocation.id),
+        title: pickupLocation.title!.trim(),
+        ...(pickupLocation.details?.trim() && { details: pickupLocation.details.trim() }),
+        ...(pickupLocation.address?.trim() && { address: pickupLocation.address.trim() }),
+        ...(pickupLocation.city?.trim() && { city: pickupLocation.city.trim() }),
+        ...(pickupLocation.province?.trim() && { province: pickupLocation.province.trim() }),
+        latitude: Number(pickupLocation.latitude),
+        longitude: Number(pickupLocation.longitude),
+      } : null,
       isActive: true,
       source: 'business_accounting',
     };

@@ -14,6 +14,7 @@ export interface OrderItemInput {
   businessProductId?: string;
   producerPriceMinor?: number;
   producerCurrencyCode?: string;
+  exchangeRateTomanPerKarsha?: number;
   commissionCategoryId?: string;
   commissionCategoryName?: string;
   commissionRateBps?: number;

@@ -124,18 +124,22 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       : row.offer.price;
     const storedPickup = row.offer.pickupLocation;
     const legacyLocation = row.offer.locationId ? locations.get(String(row.offer.locationId)) : undefined;
-    const pickupLocation = storedPickup &&
+    const storedPickupValid = Boolean(storedPickup &&
       Number.isFinite(Number(storedPickup.latitude)) && Math.abs(Number(storedPickup.latitude)) <= 90 &&
-      Number.isFinite(Number(storedPickup.longitude)) && Math.abs(Number(storedPickup.longitude)) <= 180
+      Number.isFinite(Number(storedPickup.longitude)) && Math.abs(Number(storedPickup.longitude)) <= 180);
+    const legacyPickupValid = Boolean(legacyLocation &&
+      Number.isFinite(legacyLocation.location?.latitude) && Math.abs(Number(legacyLocation.location.latitude)) <= 90 &&
+      Number.isFinite(legacyLocation.location?.longitude) && Math.abs(Number(legacyLocation.location.longitude)) <= 180);
+    const pickupLocation = storedPickupValid
       ? {
-          id: String(storedPickup.id ?? row.offer.businessProductId ?? row._id),
-          title: storedPickup.title || businesses.get(businessId) || producer.organization || producer.fullName,
-          ...(storedPickup.details || storedPickup.address
-            ? { details: storedPickup.details || storedPickup.address } : {}),
-          latitude: Number(storedPickup.latitude),
-          longitude: Number(storedPickup.longitude),
-          city: storedPickup.city || producer.city,
-          province: storedPickup.province || producer.province,
+          id: String(storedPickup!.id ?? row.offer.businessProductId ?? row._id),
+          title: storedPickup!.title || businesses.get(businessId) || producer.organization || producer.fullName,
+          ...(storedPickup!.details || storedPickup!.address
+            ? { details: storedPickup!.details || storedPickup!.address } : {}),
+          latitude: Number(storedPickup!.latitude),
+          longitude: Number(storedPickup!.longitude),
+          city: storedPickup!.city || producer.city,
+          province: storedPickup!.province || producer.province,
         }
       : legacyLocation ? {
           id: String(legacyLocation._id),
@@ -146,11 +150,39 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
           city: producer.city,
           province: producer.province,
         } : undefined;
+    const pickupLocationDiagnostics = {
+      resolvedSource: storedPickupValid ? 'business_warehouse' : legacyLocation ? 'legacy_orchard' : 'none',
+      resolvedValid: storedPickupValid || legacyPickupValid,
+      stored: storedPickup ? {
+        id: storedPickup.id ?? null,
+        title: storedPickup.title ?? null,
+        address: storedPickup.address ?? null,
+        city: storedPickup.city ?? null,
+        province: storedPickup.province ?? null,
+        latitude: storedPickup.latitude ?? null,
+        longitude: storedPickup.longitude ?? null,
+        valid: storedPickupValid,
+      } : null,
+      legacy: row.offer.locationId ? {
+        id: String(row.offer.locationId),
+        found: Boolean(legacyLocation),
+        title: legacyLocation?.title ?? null,
+        latitude: legacyLocation?.location?.latitude ?? null,
+        longitude: legacyLocation?.location?.longitude ?? null,
+        valid: legacyPickupValid,
+      } : null,
+    };
     offers.push({
-      id: String(row._id), sellerId: String(row.memberId), name: businesses.get(businessId) || producer.organization || producer.fullName, city: producer.city,
+      id: String(row._id), sellerId: String(row.memberId),
+      name: businesses.get(businessId) || producer.organization || producer.fullName, city: producer.city,
+      ...(businessId && { businessId }),
+      ...(businesses.get(businessId) && { businessName: businesses.get(businessId) }),
+      ...(row.offer.businessProductId && { businessProductId: String(row.offer.businessProductId) }),
+      ...(row.offer.source && { source: row.offer.source }),
       price: liveKarshaPrice, stock: Math.max(0, row.offer.stock - (row.offer.reservedStock ?? 0)),
       totalStock: row.offer.stock, reservedStock: row.offer.reservedStock ?? 0,
       unit: row.offer.unit, harvestDate: row.offer.harvestDate,
+      pickupLocationDiagnostics,
       ...(pickupLocation && { pickupLocation }),
     });
     grouped.set(productId, offers);
@@ -164,11 +196,37 @@ interface PublicOffer {
   sellerId: string;
   name: string;
   city?: string;
+  businessId?: string;
+  businessName?: string;
+  businessProductId?: string;
+  source?: string;
   price: number;
   stock: number;
   totalStock: number;
   reservedStock: number;
   unit: string;
   harvestDate?: string;
+  pickupLocationDiagnostics: {
+    resolvedSource: 'business_warehouse' | 'legacy_orchard' | 'none';
+    resolvedValid: boolean;
+    stored: {
+      id: string | null;
+      title: string | null;
+      address: string | null;
+      city: string | null;
+      province: string | null;
+      latitude: unknown;
+      longitude: unknown;
+      valid: boolean;
+    } | null;
+    legacy: {
+      id: string;
+      found: boolean;
+      title: string | null;
+      latitude: unknown;
+      longitude: unknown;
+      valid: boolean;
+    } | null;
+  };
   pickupLocation?: { id: string; title?: string; details?: string; latitude?: number; longitude?: number; city?: string; province?: string };
 }

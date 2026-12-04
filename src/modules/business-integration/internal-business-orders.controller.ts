@@ -137,6 +137,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
       const orderId = String(order._id);
       const meta = metaByOrder.get(orderId);
       if (meta?.businessSync?.[businessId]?.status === 'synced') continue;
+      if (meta?.payment?.status !== 'paid') continue;
       const buyer = buyerById.get(String(order.memberId));
       const orderLines = linesByOrder.get(orderId) ?? [];
       const mappedItems = orderLines.flatMap(line => {

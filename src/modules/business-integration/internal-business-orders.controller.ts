@@ -130,7 +130,6 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     if (!sellerLines.length) coreReasons.push('seller_line_missing');
     else if (!candidateLines.length) coreReasons.push('business_offer_not_matched');
     else if (!mappedLines.length) coreReasons.push('business_items_not_mappable');
-    if (businessSyncStatus === 'synced') coreReasons.push('business_sync_already_completed');
     if (terminal) coreReasons.push('terminal_order_status');
     if (paymentStatus !== 'paid') coreReasons.push('payment_not_paid');
 

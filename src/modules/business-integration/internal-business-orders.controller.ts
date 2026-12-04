@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   UseGuards,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -20,7 +21,7 @@ import { InternalServiceGuard } from './internal-service.guard';
 @ApiExcludeController()
 @Controller('internal/business-orders')
 @UseGuards(InternalServiceGuard)
-export class InternalBusinessOrdersController {
+export class InternalBusinessOrdersController implements OnModuleInit {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     private readonly businessTenants: BusinessTenantRegistryService,
@@ -30,6 +31,19 @@ export class InternalBusinessOrdersController {
   private get db() {
     if (!this.connection.db) throw new Error('MongoDB is not connected.');
     return this.connection.db;
+  }
+
+  async onModuleInit() {
+    const db = this.connection.db;
+    if (!db) return;
+    await db.collection('orderItems').createIndex(
+      { sellerId: 1, offerId: 1, orderId: 1 },
+      { name: 'idx_business_marketplace_offer_orders' },
+    );
+    await db.collection('orderItems').createIndex(
+      { sellerId: 1, businessId: 1, orderId: 1 },
+      { name: 'idx_business_marketplace_snapshot_orders', sparse: true },
+    );
   }
 
   private async resolveBusiness(businessId: string) {

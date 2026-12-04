@@ -13,6 +13,7 @@ import { AdminGuard } from '../auth/admin.guard';
 import { CatalogWriteDto, TagWriteDto } from './catalog-write.dto';
 import { CatalogWriteService } from './catalog-write.service';
 import { normalizeTagName, Tag } from './tag.schema';
+import { CATALOG_SALE_UNITS } from './catalog-sale-units';
 
 const commonFields = 'name slug imageUrl thumbnailUrl shortDescription description isActive updatedAt tagIds';
 
@@ -29,6 +30,12 @@ export class CatalogController {
     @InjectModel(Tag.name) private readonly tags: Model<Tag>,
     private readonly writes: CatalogWriteService,
   ) {}
+
+  @Get('units')
+  @Header('Cache-Control', 'private, max-age=3600')
+  listSaleUnits() {
+    return CATALOG_SALE_UNITS;
+  }
 
   @Get('tags')
   listTags(@Query() query: CatalogQueryDto) {
@@ -73,7 +80,7 @@ export class CatalogController {
   ) {
     switch (collection) {
       case CatalogCollection.Products:
-        return this.find(this.products, query, commonFields + ' sku itemId kind categoryId brandId masterId basePrice price saleUnit saleUnits gallery maxOrderQuantity priceAdjustment physical options',
+        return this.find(this.products, query, commonFields + ' sku itemId kind categoryId brandId masterId basePrice price saleUnit saleUnitCode saleUnits gallery maxOrderQuantity priceAdjustment physical options',
           ['name', 'slug', 'sku', 'itemId'], ['categoryId', 'brandId', 'masterId', 'tagIds']);
       case CatalogCollection.Categories:
         return this.find(this.categories, query, commonFields + ' parentId level', ['name', 'slug'], ['parentId', 'tagIds']);

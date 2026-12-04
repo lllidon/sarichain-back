@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
 import { runWithOptionalTransaction } from '../../database/transactions';
+import { deliverySlots } from './web-delivery';
 
 const SELLER_STATES = ['pending', 'accepted', 'preparing', 'ready', 'handed_over'] as const;
 type SellerState = typeof SELLER_STATES[number];
@@ -82,9 +83,25 @@ export class SellerFulfillmentService {
       page: safePage, limit: safeLimit, counts };
   }
 
-  async update(memberId: Types.ObjectId, orderId: string, target: string, options?: { source?: 'business_panel' }) {
+  async update(memberId: Types.ObjectId, orderId: string, target: string, options?: { source?: 'business_panel'; loadingDate?: string; loadingSlot?: string }) {
     if (!/^[a-f0-9]{64}$/i.test(orderId) || !SELLER_STATES.includes(target as SellerState)) {
       throw new BadRequestException('شناسه سفارش یا وضعیت انتخاب‌شده معتبر نیست.');
+    }
+    if (target === 'accepted' && options?.source === 'business_panel') {
+      const loadingDate = String(options.loadingDate ?? '');
+      const parsedLoadingDate = new Date(loadingDate + 'T00:00:00Z');
+      const loadingSlot = String(options.loadingSlot ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(loadingDate) ||
+          Number.isNaN(parsedLoadingDate.getTime()) || parsedLoadingDate.toISOString().slice(0, 10) !== loadingDate) {
+        throw new BadRequestException('تاریخ بارگیری معتبر نیست.');
+      }
+      if (!deliverySlots.some(slot => slot.id === loadingSlot)) {
+        throw new BadRequestException('بازه زمانی بارگیری معتبر نیست.');
+      }
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+      if (loadingDate < today) throw new BadRequestException('تاریخ بارگیری نمی‌تواند در گذشته باشد.');
     }
     const sellerId = String(memberId);
     const collection = this.db.collection<any>('sellerOrderFulfillments');
@@ -102,6 +119,12 @@ export class SellerFulfillmentService {
         if (!order || ['cancelled', 'canceled', 'returned', 'refunded', 'completed'].includes(order.status)) {
           throw new ConflictException('این سفارش دیگر قابل پردازش نیست.');
         }
+        if (target === 'accepted' && options?.source === 'business_panel') {
+          const requestedDate = String(order.delivery?.dispatchDate ?? '');
+          if (/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && String(options.loadingDate) > requestedDate) {
+            throw new ConflictException('تاریخ بارگیری نمی‌تواند بعد از زمان درخواستی مشتری باشد.');
+          }
+        }
         const meta = await this.db.collection<any>('orderMeta').findOne({ _id: orderId }, { session });
         if (meta?.payment?.status !== 'paid' || meta.payment.settlementStatus !== 'held' || !meta.payment.escrowAccountCode) {
           throw new ConflictException('پرداخت کارسای سفارش در حساب واسط تأیید نشده است؛ پردازش سفارش ممکن نیست.');
@@ -110,19 +133,38 @@ export class SellerFulfillmentService {
         const current = await collection.findOne({ _id: id }, { session });
         const previous: SellerState = SELLER_STATES.includes(current?.status) ? current.status : 'pending';
         if (previous === target) {
-          response = { orderId, status: previous, statusLabel: LABELS[previous], idempotent: true };
+          if (target === 'accepted' && options?.source === 'business_panel' &&
+              (String(current?.loadingDate ?? '') !== String(options.loadingDate ?? '') ||
+               String(current?.loadingSlot ?? '') !== String(options.loadingSlot ?? ''))) {
+            throw new ConflictException('زمان بارگیری این سفارش قبلاً تأیید شده است و از این مسیر قابل تغییر نیست.');
+          }
+          response = {
+            orderId, status: previous, statusLabel: LABELS[previous], idempotent: true,
+            ...(current?.loadingDate ? { loadingDate: current.loadingDate, loadingSlot: current.loadingSlot } : {}),
+          };
           return response;
         }
         if (NEXT[previous] !== target) throw new ConflictException('ترتیب مراحل پردازش رعایت نشده است؛ ابتدا مرحله قبلی را تکمیل کنید.');
         const now = new Date();
+        const scheduleFields = target === 'accepted' && options?.source === 'business_panel'
+          ? {
+              loadingDate: options.loadingDate,
+              loadingSlot: options.loadingSlot,
+              scheduleSource: 'business_panel',
+              acceptedAt: now,
+            }
+          : {};
         const updated = await collection.updateOne(
           { _id: id, ...(current ? { status: previous, updatedAt: current.updatedAt } : { status: { $exists: false } }) },
-          { $set: { status: target, updatedAt: now, updatedBy: memberId },
+          { $set: { status: target, updatedAt: now, updatedBy: memberId, ...scheduleFields },
             $setOnInsert: { orderId, sellerId, createdAt: now } }, { upsert: !current, session },
         );
         if (!updated.modifiedCount && !updated.upsertedCount) throw new ConflictException('وضعیت سفارش هم‌زمان تغییر کرده است؛ صفحه را تازه کنید.');
         await this.db.collection<any>('sellerOrderFulfillmentEvents').insertOne({
           orderId, sellerId, fromStatus: previous, toStatus: target, actorId: memberId,
+          ...(Object.keys(scheduleFields).length ? { payload: {
+            loadingDate: options?.loadingDate, loadingSlot: options?.loadingSlot, source: 'business_panel',
+          } } : {}),
           occurredAt: now, schemaVersion: 1,
         }, { session });
 
@@ -156,7 +198,10 @@ export class SellerFulfillmentService {
             }
           }
         }
-        response = { orderId, status: target, statusLabel: LABELS[target as SellerState], updatedAt: now };
+        response = {
+          orderId, status: target, statusLabel: LABELS[target as SellerState], updatedAt: now,
+          ...(Object.keys(scheduleFields).length ? { loadingDate: options?.loadingDate, loadingSlot: options?.loadingSlot } : {}),
+        };
       return response;
     });
   }

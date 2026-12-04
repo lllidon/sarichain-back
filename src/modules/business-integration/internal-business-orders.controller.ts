@@ -18,6 +18,7 @@ import { Connection, Types, isObjectIdOrHexString } from 'mongoose';
 import { BusinessTenantRegistryService } from '../businesses/business-tenant-registry.service';
 import { InventoryWorkflowService } from '../members/inventory-workflow.service';
 import { SellerFulfillmentService } from '../members/seller-fulfillment.service';
+import { deliverySlots } from '../members/web-delivery';
 import { InternalServiceGuard } from './internal-service.guard';
 
 @ApiExcludeController()
@@ -339,6 +340,12 @@ export class InternalBusinessOrdersController implements OnModuleInit {
         orderNumber: String(order.orderNumber ?? orderId),
         status: String(order.status),
         fulfillmentStatus: String(fulfillmentByOrder.get(orderId)?.status ?? 'pending'),
+        fulfillmentSchedule: fulfillmentByOrder.get(orderId)?.loadingDate ? {
+          loadingDate: String(fulfillmentByOrder.get(orderId)?.loadingDate),
+          loadingSlot: String(fulfillmentByOrder.get(orderId)?.loadingSlot ?? ''),
+          acceptedAt: fulfillmentByOrder.get(orderId)?.acceptedAt ?? null,
+          confirmedBy: fulfillmentByOrder.get(orderId)?.updatedBy ? String(fulfillmentByOrder.get(orderId)?.updatedBy) : null,
+        } : null,
         businessSyncStatus: String(meta?.businessSync?.[businessId]?.status ?? 'not_synced'),
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
@@ -382,7 +389,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
   async updateFulfillment(
     @Param('businessId') businessId: string,
     @Param('orderId') orderId: string,
-    @Body() input: { status?: string },
+    @Body() input: { status?: string; loadingDate?: string; loadingSlot?: string },
   ) {
     const { coreMemberId } = await this.resolveBusiness(businessId);
     if (!/^[a-f\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
@@ -390,10 +397,25 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     if (!['accepted', 'preparing', 'ready'].includes(status)) {
       throw new BadRequestException('مرحله پردازش سفارش معتبر نیست.');
     }
+    const loadingDate = String(input?.loadingDate ?? '').trim();
+    const loadingSlot = String(input?.loadingSlot ?? '').trim();
+    if (status === 'accepted') {
+      const parsedDate = new Date(loadingDate + 'T00:00:00Z');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(loadingDate) ||
+          Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== loadingDate) {
+        throw new BadRequestException('تاریخ بارگیری معتبر نیست.');
+      }
+      if (!deliverySlots.some(slot => slot.id === loadingSlot)) {
+        throw new BadRequestException('بازه زمانی بارگیری معتبر نیست.');
+      }
+    }
     const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
     const offerIds = offerRows.map(row => String(row._id));
     await this.assertOrderBelongsToBusiness(orderId, businessId, coreMemberId, offerIds);
-    return this.sellerFulfillment.update(new Types.ObjectId(coreMemberId), orderId, status, { source: 'business_panel' });
+    return this.sellerFulfillment.update(new Types.ObjectId(coreMemberId), orderId, status, {
+      source: 'business_panel',
+      ...(status === 'accepted' ? { loadingDate, loadingSlot } : {}),
+    });
   }
 
   @Post(':businessId/:orderId/ack')

@@ -83,6 +83,91 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     return count;
   }
 
+  @Get(':businessId/diagnostics')
+  async diagnostics(@Param('businessId') businessId: string, @Query('orderNumber') orderNumber?: string) {
+    const { coreMemberId } = await this.resolveBusiness(businessId);
+    const value = String(orderNumber ?? '').trim();
+    if (!/^[a-zA-Z0-9-]{1,80}$/.test(value)) {
+      throw new BadRequestException('شماره سفارش برای ردیابی معتبر نیست.');
+    }
+    const order = await this.db.collection<any>('orders').findOne(
+      { orderNumber: value },
+      { projection: { orderNumber: 1, status: 1, createdAt: 1, updatedAt: 1 } },
+    );
+    if (!order) {
+      return { found: false, orderNumber: value, reason: 'order_not_found_in_core' };
+    }
+
+    const orderId = String(order._id);
+    const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
+    const offerById = new Map(offerRows.map(row => [String(row._id), row]));
+    const offerIds = new Set(offerById.keys());
+    const [lines, meta] = await Promise.all([
+      this.db.collection<any>('orderItems').find({ orderId }).sort({ lineNumber: 1 }).toArray(),
+      this.db.collection<any>('orderMeta').findOne({ _id: orderId }),
+    ]);
+    const sellerLines = lines.filter(line => String(line.sellerId ?? '') === coreMemberId);
+    const candidateLines = sellerLines.filter(line =>
+      offerIds.has(String(line.offerId ?? '')) || String(line.businessId ?? '') === businessId);
+    const mappedLines = candidateLines.filter(line => {
+      const offer = offerById.get(String(line.offerId ?? ''))?.offer ?? {};
+      const lineBusinessId = String(line.businessId ?? offer.businessId ?? '');
+      return !lineBusinessId || lineBusinessId === businessId;
+    });
+    const paymentStatus = String(meta?.payment?.status ?? 'unknown');
+    const settlementStatus = String(meta?.payment?.settlementStatus ?? 'unknown');
+    const businessSyncStatus = String(meta?.businessSync?.[businessId]?.status ?? 'not_synced');
+    const orderStatus = String(order.status ?? 'unknown');
+    const terminal = ['creating', 'cancelled', 'canceled', 'returned', 'refunded', 'completed'].includes(orderStatus);
+    const coreReasons: string[] = [];
+    if (!mappedLines.length) coreReasons.push('no_business_order_items');
+    if (businessSyncStatus === 'synced') coreReasons.push('business_sync_already_completed');
+    if (terminal) coreReasons.push('terminal_order_status');
+    if (paymentStatus !== 'paid') coreReasons.push('payment_not_paid');
+
+    const itemChecks = mappedLines.map(line => {
+      const offer = offerById.get(String(line.offerId ?? ''))?.offer ?? {};
+      const businessProductId = String(line.businessProductId ?? offer.businessProductId ?? '');
+      const pickup = line.pickupLocation ?? offer.pickupLocation ?? null;
+      const sourcePriceMinor = Number(line.producerPriceMinor ?? offer.sourcePriceMinor);
+      const sourceCurrencyCode = String(line.producerCurrencyCode ?? offer.sourceCurrencyCode ?? '').toUpperCase();
+      return {
+        lineNumber: Number(line.lineNumber ?? 0),
+        productName: String(line.name ?? offer.name ?? 'محصول'),
+        businessProductLinked: isObjectIdOrHexString(businessProductId),
+        pickupWarehouseLinked: isObjectIdOrHexString(String(pickup?.id ?? '')),
+        sourcePriceValid: Number.isSafeInteger(sourcePriceMinor) && sourcePriceMinor > 0,
+        sourceCurrencyCode,
+        sourceCurrencyValid: sourceCurrencyCode === 'IRR',
+      };
+    });
+    const payloadReasons: string[] = [];
+    if (itemChecks.some(item => !item.businessProductLinked)) payloadReasons.push('business_product_link_missing');
+    if (itemChecks.some(item => !item.pickupWarehouseLinked)) payloadReasons.push('pickup_warehouse_missing');
+    if (itemChecks.some(item => !item.sourcePriceValid)) payloadReasons.push('source_price_invalid');
+    if (itemChecks.some(item => !item.sourceCurrencyValid)) payloadReasons.push('source_currency_not_irr');
+
+    return {
+      found: true,
+      orderNumber: order.orderNumber ?? value,
+      orderStatus,
+      createdAt: order.createdAt ?? null,
+      updatedAt: order.updatedAt ?? null,
+      totalLineCount: lines.length,
+      sellerLineCount: sellerLines.length,
+      businessCandidateLineCount: candidateLines.length,
+      mappedItemCount: mappedLines.length,
+      paymentStatus,
+      settlementStatus,
+      businessSyncStatus,
+      eligibleForCoreSync: coreReasons.length === 0,
+      coreReasons,
+      businessAccountingPayloadReady: payloadReasons.length === 0 && mappedLines.length > 0,
+      payloadReasons,
+      itemChecks,
+    };
+  }
+
   @Get(':businessId')
   async list(@Param('businessId') businessId: string, @Query('limit') limitText = '100') {
     const { coreMemberId } = await this.resolveBusiness(businessId);

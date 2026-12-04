@@ -18,6 +18,9 @@ export class InventoryWorkflowService {
   getProductStockSummary(search = '', page = 1, limit = 20) { return this.stock.getProductStockSummary(search, page, limit); }
   getStagingBalances() { return this.stock.getStagingBalances(); }
   stageOrder(orderId: string, actor: Actor, correlationId: string) { return this.reservations.stageOrder(orderId, actor, correlationId); }
+  stageBusinessOrder(orderId: string, businessId: string, coreMemberId: string, offerIds: string[], actor: Actor, correlationId: string) {
+    return this.reservations.stageOrder(orderId, actor, correlationId, { businessId, coreMemberId, offerIds });
+  }
   releaseStagedOrder(orderId: string, reason: string, actor: Actor, correlationId: string) { return this.reservations.releaseStagedOrder(orderId, reason, actor, correlationId); }
   confirmAccountingPosting(orderId: string, externalDocumentId: string, actor: Actor, correlationId: string) { return this.accounting.confirmAccountingPosting(orderId, externalDocumentId, actor, correlationId); }
   confirmBusinessAccountingPosting(orderId: string, businessId: string, coreMemberId: string, externalDocumentId: string, actor: Actor, correlationId: string) {

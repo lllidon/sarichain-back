@@ -140,6 +140,8 @@ export class LogisticsDriverOffersService {
       weightKg: cargo.weightKg,
       volumeM3: cargo.volumeM3,
       billableWeightKg: cargo.billableWeightKg,
+      weightEstimated: Boolean(cargo.weightEstimated),
+      volumeEstimated: Boolean(cargo.volumeEstimated),
       refrigerated: Boolean(cargo.refrigerated),
       fragile: Boolean(cargo.fragile),
       temperatureBand: cargo.temperatureBand,

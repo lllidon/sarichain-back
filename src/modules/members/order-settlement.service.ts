@@ -32,11 +32,21 @@ export class OrderSettlementService {
     const orders = this.db.collection<any>('orders');
     const order = await orders.findOne({ _id: orderId });
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');
-    const existing = await this.db.collection<any>('orderSettlements').findOne({ _id: orderId });
+    const settlements = this.db.collection<any>('orderSettlements');
+    const existing = await settlements.findOne({ _id: orderId });
     if (existing?.status === 'settled') {
       await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
-        { $set: { 'payment.settlementStatus': 'settled', 'payment.settledAt': existing.settledAt, updatedAt: new Date() } });
-      return { orderId, status: 'settled', idempotent: true, allocations: existing.allocations };
+        { $set: {
+          'payment.settlementStatus': 'settled',
+          'payment.settledAt': existing.settledAt,
+          'payment.categoryCommissionTotal': existing.categoryCommissionTotal ?? 0,
+          'payment.sellerPayoutTotal': existing.sellerPayoutTotal ?? existing.producerTotal ?? 0,
+          updatedAt: new Date(),
+        } });
+      return {
+        orderId, status: 'settled', idempotent: true,
+        allocations: existing.allocations, categoryCommissions: existing.categoryCommissions ?? [],
+      };
     }
     if (selfPickup
       ? order.status !== 'ready_for_pickup' || order.delivery?.method !== 'pickup_at_farm' || String(order.memberId) !== String(actorId)
@@ -54,18 +64,63 @@ export class OrderSettlementService {
 
     const lines = await this.db.collection<any>('orderItems').find({ orderId }).sort({ lineNumber: 1 }).toArray();
     if (!lines.length) throw new ConflictException('سفارش فاقد اقلام قابل تسویه است.');
-    const sellerTotals = new Map<string, number>();
+    const sellerGrossTotals = new Map<string, number>();
+    const sellerCommissionTotals = new Map<string, number>();
+    const sellerPayoutTotals = new Map<string, number>();
+    const categoryTotals = new Map<string, {
+      categoryId: string | null;
+      categoryName: string;
+      sourceCategoryId: string | null;
+      sourceCategoryName: string | null;
+      rateBps: number;
+      policyVersion: number;
+      grossAmountMinor: number;
+      commissionAmountMinor: number;
+    }>();
+
     for (const line of lines) {
       const sellerId = String(line.sellerId || '');
       if (!Types.ObjectId.isValid(sellerId)) throw new ConflictException('شناسه یکی از تولیدکنندگان سفارش معتبر نیست.');
       const producerMinor = typeof line.producerLineSubtotal === 'number'
         ? line.producerLineSubtotal
         : line.lineSubtotal?.max ?? line.lineSubtotal?.min;
-      if (!Number.isSafeInteger(producerMinor) || producerMinor < 0) throw new ConflictException('سهم تولیدکننده برای یکی از اقلام معتبر نیست.');
-      sellerTotals.set(sellerId, (sellerTotals.get(sellerId) ?? 0) + producerMinor);
+      if (!Number.isSafeInteger(producerMinor) || producerMinor < 0) {
+        throw new ConflictException('سهم تولیدکننده برای یکی از اقلام معتبر نیست.');
+      }
+
+      // Old orders have no commission snapshot and therefore remain commission-free.
+      const rateBps = line.commissionRateBps == null ? 0 : Number(line.commissionRateBps);
+      if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10_000) {
+        throw new ConflictException('نرخ پورسانت ثبت‌شده برای یکی از اقلام معتبر نیست.');
+      }
+      // Integer arithmetic avoids floating-point drift in the six-decimal Karsa minor unit.
+      const commissionMinor = Number((BigInt(producerMinor) * BigInt(rateBps) + 5_000n) / 10_000n);
+      if (!Number.isSafeInteger(commissionMinor) || commissionMinor < 0 || commissionMinor > producerMinor) {
+        throw new ConflictException('مبلغ پورسانت یکی از اقلام معتبر نیست.');
+      }
+      const payoutMinor = producerMinor - commissionMinor;
+      sellerGrossTotals.set(sellerId, (sellerGrossTotals.get(sellerId) ?? 0) + producerMinor);
+      sellerCommissionTotals.set(sellerId, (sellerCommissionTotals.get(sellerId) ?? 0) + commissionMinor);
+      sellerPayoutTotals.set(sellerId, (sellerPayoutTotals.get(sellerId) ?? 0) + payoutMinor);
+
+      const categoryId = typeof line.commissionCategoryId === 'string' ? line.commissionCategoryId : null;
+      const sourceCategoryId = typeof line.commissionSourceCategoryId === 'string' ? line.commissionSourceCategoryId : null;
+      const categoryName = String(line.commissionCategoryName || 'دسته‌بندی نامشخص');
+      const sourceCategoryName = typeof line.commissionSourceCategoryName === 'string' ? line.commissionSourceCategoryName : null;
+      const policyVersion = Number.isSafeInteger(line.commissionPolicyVersion) ? line.commissionPolicyVersion : 0;
+      const key = [categoryId ?? 'uncategorized', rateBps, sourceCategoryId ?? '', policyVersion].join(':');
+      const aggregate = categoryTotals.get(key) ?? {
+        categoryId, categoryName, sourceCategoryId, sourceCategoryName, rateBps, policyVersion,
+        grossAmountMinor: 0, commissionAmountMinor: 0,
+      };
+      aggregate.grossAmountMinor += producerMinor;
+      aggregate.commissionAmountMinor += commissionMinor;
+      categoryTotals.set(key, aggregate);
     }
 
-    const producerTotalMinor = [...sellerTotals.values()].reduce((sum, amount) => sum + amount, 0);
+    const producerTotalMinor = [...sellerGrossTotals.values()].reduce((sum, amount) => sum + amount, 0);
+    const categoryCommissionTotalMinor = [...sellerCommissionTotals.values()].reduce((sum, amount) => sum + amount, 0);
+    const sellerPayoutTotalMinor = [...sellerPayoutTotals.values()].reduce((sum, amount) => sum + amount, 0);
     const customerSubtotalMinor = order.subtotal?.max ?? order.subtotal?.min;
     const totalMinor = order.total;
     const shippingFee = selfPickup ? 0 : Number(order.delivery?.fee ?? 0);
@@ -74,24 +129,28 @@ export class OrderSettlementService {
       ? Number(order.logistics.driverCostShareKar ?? shippingFee) : shippingFee;
     const driverShippingMinor = toMinor(driverShippingKar);
     const logisticsMarginMinor = customerShippingMinor - driverShippingMinor;
-    if (!Number.isSafeInteger(producerTotalMinor) || !Number.isSafeInteger(customerSubtotalMinor) || !Number.isSafeInteger(totalMinor) ||
-        producerTotalMinor > customerSubtotalMinor || driverShippingMinor > customerShippingMinor ||
-        producerTotalMinor + customerShippingMinor > totalMinor) {
-      throw new ConflictException('مجموع سهم تولیدکننده، حمل و مبلغ پرداخت‌شده با هم سازگار نیست.');
+    const legacyPriceMarginMinor = customerSubtotalMinor - producerTotalMinor;
+    if (!Number.isSafeInteger(producerTotalMinor) || !Number.isSafeInteger(categoryCommissionTotalMinor) ||
+        !Number.isSafeInteger(sellerPayoutTotalMinor) || !Number.isSafeInteger(customerSubtotalMinor) ||
+        !Number.isSafeInteger(totalMinor) || legacyPriceMarginMinor < 0 ||
+        sellerPayoutTotalMinor + categoryCommissionTotalMinor !== producerTotalMinor ||
+        driverShippingMinor > customerShippingMinor || producerTotalMinor + customerShippingMinor > totalMinor) {
+      throw new ConflictException('مجموع سهم فروشنده، پورسانت، حمل و مبلغ پرداخت‌شده با هم سازگار نیست.');
     }
-    const platformMarginMinor = customerSubtotalMinor - producerTotalMinor;
-    if (producerTotalMinor + platformMarginMinor + customerShippingMinor !== totalMinor ||
+    // Preserve the historic price spread for already-created orders; new orders have no markup.
+    const platformMarginMinor = legacyPriceMarginMinor + categoryCommissionTotalMinor;
+    if (sellerPayoutTotalMinor + platformMarginMinor + customerShippingMinor !== totalMinor ||
         driverShippingMinor + logisticsMarginMinor !== customerShippingMinor) {
       throw new ConflictException('تخصیص کارسای سفارش با مبلغ امانی تطبیق ندارد.');
     }
 
     const escrowAccountCode = String(payment.escrowAccountCode);
     const allocations: Array<{ accountType: string; accountId: string; amount: number }> = [];
-    for (const [sellerId, amountMinor] of [...sellerTotals.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [sellerId, amountMinor] of [...sellerPayoutTotals.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       const amount = fromMinor(amountMinor);
       if (amount <= 0) continue;
       await this.karsha.credit(sellerId, amount, {
-        kind: 'sale_income', reason: 'درآمد فروش سفارش ' + order.orderNumber,
+        kind: 'sale_income', reason: 'درآمد خالص فروش پس از پورسانت سفارش ' + order.orderNumber,
         idempotencyKey: 'order-settlement:seller:' + orderId + ':' + sellerId,
         counterAccountCode: escrowAccountCode, actor: String(actorId),
       });
@@ -110,7 +169,7 @@ export class OrderSettlementService {
     if (platformMarginMinor > 0) {
       await this.karsha.transferEscrowToAccount(fromMinor(platformMarginMinor), {
         fromAccountCode: escrowAccountCode, toAccountCode: 'marketplace_platform_revenue',
-        reason: 'سهم خدمات بازارگاه از سفارش ' + order.orderNumber,
+        reason: 'درآمد بازارگاه و پورسانت دسته‌بندی سفارش ' + order.orderNumber,
         idempotencyKey: 'order-settlement:platform:' + orderId, actor: String(actorId),
       });
       allocations.push({ accountType: 'platform', accountId: 'marketplace_platform_revenue', amount: platformMarginMinor });
@@ -125,25 +184,36 @@ export class OrderSettlementService {
       allocations.push({ accountType: 'logistics_platform', accountId: 'marketplace_logistics_revenue', amount: logisticsMarginMinor });
     }
 
+    const categoryCommissions = [...categoryTotals.values()].map(item => ({
+      ...item, ratePercent: item.rateBps / 100,
+    }));
     const now = new Date();
     const settlement = {
       _id: orderId, orderId, orderNumber: order.orderNumber, status: 'settled',
       customerId: String(order.memberId), driverId: selfPickup ? null : String(actorId),
       ...(selfPickup && { pickupConfirmedBy: String(actorId) }),
       currency: 'KAR', escrowAccountCode, producerTotal: producerTotalMinor,
+      sellerPayoutTotal: sellerPayoutTotalMinor, categoryCommissionTotal: categoryCommissionTotalMinor,
+      categoryCommissions, legacyPriceMargin: legacyPriceMarginMinor,
       customerSubtotal: customerSubtotalMinor, platformMargin: platformMarginMinor,
       deliveryFee: customerShippingMinor, driverDeliveryPayout: driverShippingMinor,
       logisticsPlatformMargin: logisticsMarginMinor, total: totalMinor, allocations,
-      settledAt: now, createdAt: existing?.createdAt ?? now, schemaVersion: 1,
+      settledAt: now, createdAt: existing?.createdAt ?? now, schemaVersion: 2,
     };
     const { _id: settlementId, ...settlementFields } = settlement;
-    await this.db.collection<any>('orderSettlements').updateOne(
+    await settlements.updateOne(
       { _id: orderId },
       { $set: settlementFields, $setOnInsert: { _id: settlementId } },
       { upsert: true },
     );
     await this.db.collection<any>('orderMeta').updateOne({ _id: orderId, 'payment.settlementStatus': 'held' },
-      { $set: { 'payment.settlementStatus': 'settled', 'payment.settledAt': now, updatedAt: now } });
-    return { orderId, status: 'settled', allocations };
+      { $set: {
+        'payment.settlementStatus': 'settled',
+        'payment.settledAt': now,
+        'payment.categoryCommissionTotal': categoryCommissionTotalMinor,
+        'payment.sellerPayoutTotal': sellerPayoutTotalMinor,
+        updatedAt: now,
+      } });
+    return { orderId, status: 'settled', allocations, categoryCommissions };
   }
 }

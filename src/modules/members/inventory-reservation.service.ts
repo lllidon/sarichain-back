@@ -128,7 +128,7 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
           );
           if (!source.modifiedCount) throw new ConflictException('رزرو موجودی فروشنده با سوابق مغایرت دارد.');
           const staging = await this.db.collection<any>('stagingWarehouseBalances').updateOne(
-            { _id: row.stagingWarehouseId + ':' + row.productId, quantity: { $gte: row.quantity }, pendingAccounting: { $gte: row.quantity } },
+            { _id: String(row.stagingWarehouseId || STAGING_WAREHOUSE_ID) + ':' + row.productId, quantity: { $gte: row.quantity }, pendingAccounting: { $gte: row.quantity } },
             { $inc: { quantity: -row.quantity, pendingAccounting: -row.quantity }, $set: { updatedAt: new Date() } }, { session },
           );
           if (!staging.modifiedCount) throw new ConflictException('موجودی انبار واسط با سوابق رزرو مغایرت دارد.');
@@ -137,7 +137,7 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
           await this.db.collection<any>('inventoryMovements').insertOne({
             _id: row._id + ':released', orderId, orderItemId: row.orderItemId,
             productId: row.productId, quantity: row.quantity, movementType: 'release_reservation',
-            fromWarehouseId: row.stagingWarehouseId, toWarehouseId: 'SELLER:' + row.sellerId,
+            fromWarehouseId: String(row.stagingWarehouseId || STAGING_WAREHOUSE_ID), toWarehouseId: 'SELLER:' + row.sellerId,
             sellerId: row.sellerId, offerId: row.offerId,
             actor, correlationId, reason, occurredAt: new Date(), schemaVersion: 1,
           }, { session });

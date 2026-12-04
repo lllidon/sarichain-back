@@ -84,32 +84,106 @@ export class LogisticsDriverOffersService {
 
   async listDriverOffers(driverId: Types.ObjectId) {
     const policy = await this.policyService.getPolicy();
-    if (!policy.enabled) return { singleOrders: [], consolidatedShipments: [] };
+    if (!policy.enabled) {
+      return {
+        singleOrders: [], pendingSingleOrders: [], consolidatedShipments: [], activeConsolidatedShipments: [],
+        diagnostics: { policyEnabled: false },
+      };
+    }
+
     const now = new Date();
     const [orders, metadata, shipments, assignedShipments] = await Promise.all([
       this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false },
         'delivery.method': { $ne: 'pickup_at_farm' } })
         .sort({ createdAt: 1 }).limit(100).toArray(),
-      this.db.collection<any>('orderMeta').find({ 'payment.status': 'paid', 'payment.settlementStatus': 'held',
-        'payment.escrowAccountCode': { $type: 'string' } }, { projection: { _id: 1 } }).toArray(),
+      this.db.collection<any>('orderMeta').find({
+        _id: { $in: [] },
+        'payment.status': 'paid',
+        'payment.settlementStatus': 'held',
+        'payment.escrowAccountCode': { $type: 'string' },
+      }, { projection: { _id: 1 } }).toArray(),
       this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }).sort({ createdAt: 1 }).limit(50).toArray(),
       this.shipments.find({ status: 'assigned', assignedDriverId: driverId }).sort({ acceptedAt: -1 }).limit(50).toArray(),
     ]);
-    const paid = new Set(metadata.map(row => String(row._id)));
+
+    // Query payment eligibility only for the current page of ready orders.
+    const readyOrderIds = orders.map(order => String(order._id));
+    const eligibleMetadata = readyOrderIds.length
+      ? await this.db.collection<any>('orderMeta').find({
+          _id: { $in: readyOrderIds },
+          'payment.status': 'paid',
+          'payment.settlementStatus': 'held',
+          'payment.escrowAccountCode': { $type: 'string' },
+        }, { projection: { _id: 1 } }).toArray()
+      : [];
+    const paid = new Set(eligibleMetadata.map(row => String(row._id)));
     const batchedOrderIds = new Set(shipments.flatMap(shipment => shipment.orderIds ?? []));
-    const singleOrders = [];
+    const singleOrders: any[] = [];
+    const pendingSingleOrders: any[] = [];
+    const diagnostics = {
+      policyEnabled: true,
+      readyOrdersScanned: orders.length,
+      paymentEligible: 0,
+      paymentBlocked: 0,
+      cargoReady: 0,
+      cargoIncomplete: 0,
+      singleVehicleMatched: 0,
+      singleVehicleMismatch: 0,
+      waitingForAggregation: 0,
+      offeredAsSingle: 0,
+      includedInActiveShipment: 0,
+    };
+
     for (const order of orders) {
-      if (!paid.has(String(order._id))) continue;
+      const orderId = String(order._id);
+      if (batchedOrderIds.has(orderId)) {
+        diagnostics.includedInActiveShipment++;
+        continue;
+      }
+      if (!paid.has(orderId)) {
+        diagnostics.paymentBlocked++;
+        continue;
+      }
+      diagnostics.paymentEligible++;
+
       const cargo = await this.cargoService.cargoForOrder(order);
-      if (!cargo) continue;
+      if (!cargo) {
+        diagnostics.cargoIncomplete++;
+        continue;
+      }
+      diagnostics.cargoReady++;
+
       const vehicle = await this.vehicleMatcher.vehicleFor(driverId, cargo, policy, 'single');
-      if (!vehicle) continue;
+      if (!vehicle) {
+        diagnostics.singleVehicleMismatch++;
+        continue;
+      }
+      diagnostics.singleVehicleMatched++;
+
       const rule = policy.vehicleRules[vehicle.vehicleType];
-      const interprovincial = Boolean(cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince);
-      const fallbackMinutes = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled
-      ? policy.interprovincial.maxWaitHours * 60 : rule.singleFallbackAfterMinutes;
-      if ((Date.now() - cargo.createdAt.getTime()) / 60000 < fallbackMinutes) continue;
-      if (batchedOrderIds.has(String(order._id))) continue;
+      const interprovincial = Boolean(
+        cargo.originProvince && cargo.destinationProvince && cargo.originProvince !== cargo.destinationProvince,
+      );
+      const aggregationWindowApplies = interprovincial && policy.interprovincial.enabled && policy.aggregation.enabled;
+      const fallbackMinutes = aggregationWindowApplies
+        ? policy.interprovincial.maxWaitHours * 60
+        : rule.singleFallbackAfterMinutes;
+      const ageMinutes = Math.max(0, (now.getTime() - cargo.createdAt.getTime()) / 60000);
+
+      if (ageMinutes < fallbackMinutes) {
+        const waitMinutesRemaining = Math.ceil(fallbackMinutes - ageMinutes);
+        diagnostics.waitingForAggregation++;
+        pendingSingleOrders.push({
+          orderId: cargo.orderId,
+          orderNumber: cargo.orderNumber,
+          vehicleType: vehicle.vehicleType,
+          reason: aggregationWindowApplies ? 'interprovincial_aggregation_window' : 'single_fallback_window',
+          waitMinutesRemaining,
+          availableAt: new Date(cargo.createdAt.getTime() + fallbackMinutes * 60000),
+        });
+        continue;
+      }
+
       singleOrders.push({
         orderId: cargo.orderId, orderNumber: cargo.orderNumber, weightKg: cargo.weightKg,
         volumeM3: cargo.volumeM3, billableWeightKg: cargo.billableWeightKg,
@@ -117,7 +191,9 @@ export class LogisticsDriverOffersService {
         pickupCount: cargo.pickups.length, destination: cargo.destination,
         customerFreightKar: cargo.deliveryFeeKar, vehicleType: vehicle.vehicleType,
       });
+      diagnostics.offeredAsSingle++;
     }
+
     const consolidatedShipments = [];
     for (const shipment of shipments) {
       const match = await this.vehicleMatcher.vehicleFor(driverId, {
@@ -152,6 +228,6 @@ export class LogisticsDriverOffersService {
       loadingSlot: shipment.loadingSlot, orderIds: shipment.orderIds ?? [],
       acceptedAt: shipment.acceptedAt, status: shipment.status,
     }));
-    return { singleOrders, consolidatedShipments, activeConsolidatedShipments };
+    return { singleOrders, pendingSingleOrders, consolidatedShipments, activeConsolidatedShipments, diagnostics };
   }
 }

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   NotFoundException,
+  Patch,
   Param,
   Post,
   Query,
@@ -16,6 +17,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { Connection, Types, isObjectIdOrHexString } from 'mongoose';
 import { BusinessTenantRegistryService } from '../businesses/business-tenant-registry.service';
 import { InventoryWorkflowService } from '../members/inventory-workflow.service';
+import { SellerFulfillmentService } from '../members/seller-fulfillment.service';
 import { InternalServiceGuard } from './internal-service.guard';
 
 @ApiExcludeController()
@@ -26,6 +28,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     @InjectConnection() private readonly connection: Connection,
     private readonly businessTenants: BusinessTenantRegistryService,
     private readonly inventory: InventoryWorkflowService,
+    private readonly sellerFulfillment: SellerFulfillmentService,
   ) {}
 
   private get db() {
@@ -43,6 +46,10 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     await db.collection('orderItems').createIndex(
       { sellerId: 1, businessId: 1, orderId: 1 },
       { name: 'idx_business_marketplace_snapshot_orders', sparse: true },
+    );
+    await db.collection('businessMarketplaceSettlements').createIndex(
+      { businessId: 1, status: 1, deliveredAt: 1 },
+      { name: 'idx_business_marketplace_settlements_pending' },
     );
   }
 
@@ -170,6 +177,65 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     };
   }
 
+  @Get(':businessId/settlements/pending')
+  async pendingSettlements(@Param('businessId') businessId: string, @Query('limit') limitText = '100') {
+    await this.resolveBusiness(businessId);
+    const limit = /^\\d+$/.test(limitText) ? Math.min(100, Math.max(1, Number(limitText))) : 100;
+    const items = await this.db.collection<any>('businessMarketplaceSettlements')
+      .find({ businessId, status: 'pending' })
+      .sort({ deliveredAt: 1, _id: 1 }).limit(limit).toArray();
+    return { items, total: items.length };
+  }
+
+  @Post(':businessId/:orderId/settlements/ack')
+  async acknowledgeSettlement(
+    @Param('businessId') businessId: string,
+    @Param('orderId') orderId: string,
+    @Body() input: { externalDocumentId?: string; walletTransactionId?: string },
+  ) {
+    await this.resolveBusiness(businessId);
+    if (!/^[a-f\\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
+    const externalDocumentId = String(input?.externalDocumentId ?? '').trim();
+    const walletTransactionId = String(input?.walletTransactionId ?? '').trim();
+    if (!externalDocumentId || externalDocumentId.length > 120 || !walletTransactionId || walletTransactionId.length > 180) {
+      throw new BadRequestException('شناسه سند فاکتور و تراکنش کیف پول الزامی است.');
+    }
+    const settlements = this.db.collection<any>('businessMarketplaceSettlements');
+    const id = orderId + ':' + businessId;
+    const current = await settlements.findOne({ _id: id, orderId, businessId });
+    if (!current) throw new NotFoundException('سند تسویه کسب‌وکار برای این سفارش پیدا نشد.');
+    if (current.status === 'settled') {
+      if (String(current.externalDocumentId) !== externalDocumentId) {
+        throw new BadRequestException('این تسویه قبلاً با سند دیگری ثبت شده است.');
+      }
+      return { orderId, businessId, status: 'settled', idempotent: true };
+    }
+    const now = new Date();
+    const changed = await settlements.updateOne(
+      { _id: id, status: 'pending' },
+      { $set: { status: 'settled', externalDocumentId, walletTransactionId, acknowledgedAt: now, updatedAt: now } },
+    );
+    if (!changed.modifiedCount) {
+      const latest = await settlements.findOne({ _id: id });
+      if (latest?.status !== 'settled' || String(latest.externalDocumentId) !== externalDocumentId) {
+        throw new BadRequestException('وضعیت تسویه هم‌زمان تغییر کرده است؛ دوباره تلاش کنید.');
+      }
+    }
+    const pendingCount = await settlements.countDocuments({ orderId, status: 'pending' });
+    await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
+      { $set: {
+        'payment.businessSettlementStatus': pendingCount ? 'pending' : 'settled',
+        updatedAt: now,
+      } });
+    await this.db.collection<any>('businessMarketplaceSettlementEvents').updateOne(
+      { _id: id + ':settled' },
+      { $setOnInsert: { orderId, businessId, type: 'business_settlement.acknowledged',
+        externalDocumentId, walletTransactionId, occurredAt: now, schemaVersion: 1 } },
+      { upsert: true },
+    );
+    return { orderId, businessId, status: 'settled', idempotent: false };
+  }
+
   @Get(':businessId')
   async list(@Param('businessId') businessId: string, @Query('limit') limitText = '100') {
     const { coreMemberId } = await this.resolveBusiness(businessId);
@@ -196,20 +262,19 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     const orderIds = [...linesByOrder.keys()];
     if (!orderIds.length) return { items: [], total: 0 };
 
-    const metaPath = 'businessSync.' + businessId + '.status';
     const metaRows = await this.db.collection<any>('orderMeta').find({
       _id: { $in: orderIds },
-      [metaPath]: { $ne: 'synced' },
     }).toArray();
     const metaByOrder = new Map(metaRows.map(row => [String(row._id), row]));
-    const eligibleOrderIds = orderIds.filter(orderId => metaByOrder.get(orderId)?.businessSync?.[businessId]?.status !== 'synced');
-    if (!eligibleOrderIds.length) return { items: [], total: 0 };
-
     const orders = await this.db.collection<any>('orders').find({
-      _id: { $in: eligibleOrderIds },
+      _id: { $in: orderIds },
       status: { $nin: ['creating', 'cancelled', 'canceled', 'returned', 'refunded', 'completed'] },
     }).sort({ createdAt: 1, _id: 1 }).limit(safeLimit).toArray();
     if (!orders.length) return { items: [], total: 0 };
+    const fulfillmentRows = await this.db.collection<any>('sellerOrderFulfillments').find({
+      sellerId: coreMemberId, orderId: { $in: orders.map(order => String(order._id)) },
+    }).toArray();
+    const fulfillmentByOrder = new Map(fulfillmentRows.map(row => [String(row.orderId), row]));
 
     const buyerIds = [...new Set(orders.map(order => String(order.memberId)).filter(isObjectIdOrHexString))];
     const buyerObjectIds = buyerIds.map(id => new Types.ObjectId(id));
@@ -223,7 +288,6 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     for (const order of orders) {
       const orderId = String(order._id);
       const meta = metaByOrder.get(orderId);
-      if (meta?.businessSync?.[businessId]?.status === 'synced') continue;
       if (meta?.payment?.status !== 'paid') continue;
       const buyer = buyerById.get(String(order.memberId));
       const orderLines = linesByOrder.get(orderId) ?? [];
@@ -250,6 +314,11 @@ export class InternalBusinessOrdersController implements OnModuleInit {
           sku: String(line.sku ?? offer.sku ?? ''),
           sourcePriceMinor: Number.isSafeInteger(sourcePriceMinor) ? sourcePriceMinor : null,
           sourceCurrencyCode,
+          exchangeRateTomanPerKarsha: Number(line.exchangeRateTomanPerKarsha ?? offer.exchangeRateTomanPerKarsha) || null,
+          commissionRateBps: Number(line.commissionRateBps ?? 0),
+          commissionCategoryId: line.commissionCategoryId ?? null,
+          commissionCategoryName: line.commissionCategoryName ?? null,
+          commissionPolicyVersion: Number(line.commissionPolicyVersion ?? 0),
           pickupLocation: pickup ? {
             id: String(pickup.id ?? ''),
             title: pickup.title ?? null,
@@ -267,6 +336,8 @@ export class InternalBusinessOrdersController implements OnModuleInit {
         orderId,
         orderNumber: String(order.orderNumber ?? orderId),
         status: String(order.status),
+        fulfillmentStatus: String(fulfillmentByOrder.get(orderId)?.status ?? 'pending'),
+        businessSyncStatus: String(meta?.businessSync?.[businessId]?.status ?? 'not_synced'),
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
         businessId,
@@ -284,6 +355,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
           method: meta?.payment?.method ?? null,
           status: meta?.payment?.status ?? null,
           settlementStatus: meta?.payment?.settlementStatus ?? null,
+          businessSettlementStatus: meta?.payment?.businessSettlementStatus ?? null,
         },
         items: mappedItems,
       });
@@ -299,7 +371,27 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     const offerIds = offerRows.map(row => String(row._id));
     await this.assertOrderBelongsToBusiness(orderId, businessId, coreMemberId, offerIds);
     const actor = { id: coreMemberId, type: 'system' as const };
-    return this.inventory.stageOrder(orderId, actor, 'business-reserve:' + businessId + ':' + orderId);
+    return this.inventory.stageBusinessOrder(
+      orderId, businessId, coreMemberId, offerIds, actor, 'business-reserve:' + businessId + ':' + orderId,
+    );
+  }
+
+  @Patch(':businessId/:orderId/fulfillment')
+  async updateFulfillment(
+    @Param('businessId') businessId: string,
+    @Param('orderId') orderId: string,
+    @Body() input: { status?: string },
+  ) {
+    const { coreMemberId } = await this.resolveBusiness(businessId);
+    if (!/^[a-f\\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
+    const status = String(input?.status ?? '');
+    if (!['accepted', 'preparing', 'ready'].includes(status)) {
+      throw new BadRequestException('مرحله پردازش سفارش معتبر نیست.');
+    }
+    const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
+    const offerIds = offerRows.map(row => String(row._id));
+    await this.assertOrderBelongsToBusiness(orderId, businessId, coreMemberId, offerIds);
+    return this.sellerFulfillment.update(new Types.ObjectId(coreMemberId), orderId, status);
   }
 
   @Post(':businessId/:orderId/ack')

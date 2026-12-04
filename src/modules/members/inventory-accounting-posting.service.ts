@@ -75,4 +75,134 @@ export class InventoryAccountingPostingService extends InventoryWorkflowBaseServ
       throw error;
     }
   }
+  async confirmBusinessAccountingPosting(
+    orderId: string,
+    businessId: string,
+    coreMemberId: string,
+    externalDocumentId: string,
+    actor: Actor,
+    correlationId: string,
+  ) {
+    if (!Types.ObjectId.isValid(businessId) || !Types.ObjectId.isValid(coreMemberId)) {
+      throw new BadRequestException('شناسه کسب‌وکار یا حساب تولیدکننده معتبر نیست.');
+    }
+    if (!externalDocumentId?.trim() || externalDocumentId.length > 120) {
+      throw new BadRequestException('شناسه سند حسابداری معتبر نیست.');
+    }
+    await this.ensureIndexes();
+    const businessFilter: any = {
+      section: 'products',
+      memberId: new Types.ObjectId(coreMemberId),
+      $or: [
+        { 'offer.businessId': businessId },
+        ...(businessId === coreMemberId ? [{ 'offer.businessId': { $exists: false } }] : []),
+      ],
+    };
+    const businessOffers = await this.db.collection<any>('web_workspace_entries')
+      .find(businessFilter, { projection: { _id: 1 } }).toArray();
+    const offerIds = businessOffers.map(row => String(row._id));
+    if (!offerIds.length) throw new NotFoundException('عرضه‌ای برای این کسب‌وکار پیدا نشد.');
+
+    try {
+      return await runWithOptionalTransaction(this.connection, async session => {
+        const orders = this.db.collection<any>('orders');
+        const order = await orders.findOne({ _id: orderId }, { session });
+        if (!order) throw new NotFoundException('سفارش پیدا نشد.');
+        const metaCollection = this.db.collection<any>('orderMeta');
+        const meta = await metaCollection.findOne({ _id: orderId }, { session });
+        const businessDocument = meta?.accounting?.businessDocuments?.[businessId];
+        if (businessDocument?.syncStatus === 'synced') {
+          if (String(businessDocument.externalDocumentId) !== externalDocumentId) {
+            throw new ConflictException('این سفارش برای کسب‌وکار قبلاً با سند حسابداری دیگری ثبت شده است.');
+          }
+          return { orderId, businessId, status: 'posted', idempotent: true, externalDocumentId };
+        }
+
+        const reservationCollection = this.db.collection<any>('inventoryReservations');
+        const rows = await reservationCollection.find(
+          { orderId, offerId: { $in: offerIds } }, { session },
+        ).toArray();
+        if (!rows.length) throw new ConflictException('رزرو موجودی این کسب‌وکار برای سفارش پیدا نشد.');
+        for (const row of rows) {
+          if (row.status === 'posted') {
+            if (String(row.accountingDocumentId ?? '') !== externalDocumentId) {
+              throw new ConflictException('رزرو این قلم قبلاً با سند حسابداری دیگری ثبت شده است.');
+            }
+            continue;
+          }
+          if (row.status !== 'staged') {
+            throw new ConflictException('وضعیت رزرو موجودی این کسب‌وکار قابل ثبت حسابداری نیست.');
+          }
+          const source = await this.db.collection<any>('web_workspace_entries').updateOne(
+            { _id: new Types.ObjectId(row.offerId), memberId: new Types.ObjectId(row.sellerId),
+              section: 'products', 'offer.productId': new Types.ObjectId(row.productId),
+              'offer.stock': { $gte: row.quantity }, 'offer.reservedStock': { $gte: row.quantity } },
+            { $inc: { 'offer.stock': -row.quantity, 'offer.reservedStock': -row.quantity }, $set: { updatedAt: new Date() } },
+            { session },
+          );
+          if (!source.modifiedCount) throw new ConflictException('موجودی پیشنهاد فروشنده با رزرو ثبت‌شده مغایرت دارد.');
+          const stagingWarehouseId = String(row.stagingWarehouseId || 'MARKETPLACE_STAGING');
+          const staging = await this.db.collection<any>('stagingWarehouseBalances').updateOne(
+            { _id: stagingWarehouseId + ':' + row.productId, quantity: { $gte: row.quantity }, pendingAccounting: { $gte: row.quantity } },
+            { $inc: { quantity: -row.quantity, pendingAccounting: -row.quantity }, $set: { updatedAt: new Date() } },
+            { session },
+          );
+          if (!staging.modifiedCount) throw new ConflictException('موجودی انبار واسط با سند سفارش مغایرت دارد.');
+          const posted = await reservationCollection.updateOne(
+            { _id: row._id, status: 'staged' },
+            { $set: { status: 'posted', postedAt: new Date(), accountingDocumentId: externalDocumentId, updatedAt: new Date() } },
+            { session },
+          );
+          if (!posted.modifiedCount) throw new ConflictException('وضعیت رزرو سفارش هم‌زمان تغییر کرده است.');
+          await this.db.collection<any>('inventoryMovements').updateOne(
+            { _id: row._id + ':accounted' },
+            { $setOnInsert: {
+              orderId, orderItemId: row.orderItemId, productId: row.productId, quantity: row.quantity,
+              movementType: 'accounting_issue', fromWarehouseId: 'SELLER:' + row.sellerId, toWarehouseId: null,
+              sellerId: row.sellerId, offerId: row.offerId, accountingDocumentId: externalDocumentId,
+              actor, correlationId, occurredAt: new Date(), schemaVersion: 1,
+            } },
+            { upsert: true, session },
+          );
+        }
+
+        const allReservations = await reservationCollection.find({ orderId }, { session }).toArray();
+        const allPosted = allReservations.length > 0 && allReservations.every(row => row.status === 'posted');
+        const now = new Date();
+        const businessDocumentsPath = 'accounting.businessDocuments.' + businessId;
+        await metaCollection.updateOne(
+          { _id: orderId },
+          { $set: {
+            [businessDocumentsPath]: { externalDocumentId, syncStatus: 'synced', syncedAt: now },
+            'accounting.syncStatus': allPosted ? 'synced' : 'partial',
+            'inventory.status': allPosted ? 'posted_to_accounting' : 'partially_posted',
+            updatedAt: now,
+          } },
+          { session },
+        );
+        await this.db.collection<any>('accountingOutbox').updateOne(
+          { _id: 'order:' + orderId },
+          { $set: { status: allPosted ? 'completed' : 'partial', updatedAt: now, ...(allPosted ? { completedAt: now } : {}) } },
+          { session },
+        );
+        await orders.updateOne(
+          { _id: orderId },
+          { $set: { inventoryStatus: allPosted ? 'posted_to_accounting' : 'partially_posted', updatedAt: now } },
+          { session },
+        );
+        await this.log(session, {
+          orderId, stage: 'accounting.business_posting.completed', status: 'succeeded', actor, correlationId,
+          details: { businessId, externalDocumentId, lineCount: rows.length, allPosted },
+        });
+        return { orderId, businessId, status: 'posted', externalDocumentId, allPosted, lineCount: rows.length };
+      });
+    } catch (error: any) {
+      await this.db.collection<any>('orderProcessingLogs').insertOne({
+        orderId, stage: 'accounting.business_posting.failed', status: 'failed', actor, correlationId,
+        error: String(error?.message ?? error), occurredAt: new Date(), schemaVersion: 1,
+      }).catch(() => undefined);
+      throw error;
+    }
+  }
+
 }

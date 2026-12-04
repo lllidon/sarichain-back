@@ -14,24 +14,33 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
     await this.ensureIndexes();
     try {
       return await runWithOptionalTransaction(this.connection, async session => {
-      let result: any;
         const order = await this.db.collection<any>('orders').findOne({ _id: orderId }, { session });
         if (!order) throw new NotFoundException('سفارش پیدا نشد.');
-        if (!['pending', 'confirmed', 'awaiting_inventory'].includes(String(order.status))) {
+        if (!['pending', 'confirmed', 'awaiting_inventory', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit'].includes(String(order.status))) {
           throw new ConflictException('وضعیت سفارش اجازه رزرو موجودی را نمی‌دهد.');
-        }
-        const existing = await this.db.collection<any>('inventoryReservations').find({ orderId }, { session }).toArray();
-        if (existing.length) {
-          if (existing.every(row => row.status === 'staged')) {
-            result = { orderId, status: 'staged', idempotent: true };
-            return result;
-          }
-          throw new ConflictException('برای این سفارش رزرو یا انتقال نیمه‌تمام وجود دارد؛ ابتدا مغایرت‌یابی کنید.');
         }
         const items = await this.db.collection<any>('orderItems').find({ orderId }, { session }).sort({ lineNumber: 1 }).toArray();
         if (!items.length) throw new ConflictException('سفارش فاقد ردیف محصول است.');
+        const reservations = this.db.collection<any>('inventoryReservations');
+        const existing = await reservations.find({ orderId }, { session }).toArray();
+        const existingById = new Map(existing.map(row => [String(row._id), row]));
+        if (existing.some(row => !['staged', 'posted'].includes(String(row.status)))) {
+          throw new ConflictException('برای این سفارش رزرو یا انتقال نیمه‌تمام وجود دارد؛ ابتدا مغایرت‌یابی کنید.');
+        }
+        if (items.every(item => {
+          const row = existingById.get(orderId + ':' + String(item.lineNumber));
+          return row && ['staged', 'posted'].includes(String(row.status));
+        })) {
+          const allPosted = items.every(item => existingById.get(orderId + ':' + String(item.lineNumber))?.status === 'posted');
+          return { orderId, status: allPosted ? 'posted' : 'staged', idempotent: true, itemCount: items.length };
+        }
+
         await this.log(session, { orderId, stage: 'inventory.seller_stock_reservation.started', status: 'started', actor, correlationId, details: { itemCount: items.length } });
         for (const item of items) {
+          const reservationId = orderId + ':' + String(item.lineNumber);
+          const prior = existingById.get(reservationId);
+          if (prior?.status === 'staged' || prior?.status === 'posted') continue;
+
           const quantity = Number(item.baseQuantity ?? item.quantity);
           if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Types.ObjectId.isValid(String(item.offerId)) || !Types.ObjectId.isValid(String(item.sellerId))) {
             throw new BadRequestException('اطلاعات پیشنهاد فروشنده یا تعداد سفارش معتبر نیست.');
@@ -45,10 +54,10 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
             offerFilter, { $inc: { 'offer.reservedStock': quantity }, $set: { updatedAt: new Date() } }, { session },
           );
           if (!reserved.modifiedCount) throw new ConflictException('موجودی قابل سفارش این فروشنده برای محصول کافی نیست.');
-          const reservationId = orderId + ':' + String(item.lineNumber);
-          await this.db.collection<any>('inventoryReservations').insertOne({
+          await reservations.insertOne({
             _id: reservationId, orderId, orderItemId: item._id, lineNumber: item.lineNumber,
             productId: String(item.productId), sellerId: String(item.sellerId), offerId: String(item.offerId),
+            stagingWarehouseId: STAGING_WAREHOUSE_ID,
             quantity, status: 'staged', createdBy: actor.id, createdAt: new Date(), schemaVersion: 2,
           }, { session });
           await this.db.collection<any>('stagingWarehouseBalances').updateOne(
@@ -70,13 +79,16 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
           { $setOnInsert: { orderId, eventType: 'order.inventory.staged', status: 'pending', attempts: 0, createdAt: new Date(), schemaVersion: 1 } },
           { upsert: true, session },
         );
+        const finalRows = await reservations.find({ orderId }, { session }).toArray();
+        const allPosted = finalRows.length === items.length && finalRows.every(row => row.status === 'posted');
+        const anyPosted = finalRows.some(row => row.status === 'posted');
+        const inventoryStatus = allPosted ? 'posted_to_accounting' : anyPosted ? 'partially_posted' : 'staged';
         await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
-          { $set: { 'inventory.status': 'staged', 'inventory.source': 'seller_offers',
+          { $set: { 'inventory.status': inventoryStatus, 'inventory.source': 'seller_offers',
             'inventory.stagingWarehouseId': STAGING_WAREHOUSE_ID, updatedAt: new Date() } }, { session });
-        await this.db.collection<any>('orders').updateOne({ _id: orderId }, { $set: { inventoryStatus: 'staged', updatedAt: new Date() } }, { session });
-        await this.log(session, { orderId, stage: 'inventory.seller_stock_reservation.completed', status: 'succeeded', actor, correlationId, details: { stagingWarehouseId: STAGING_WAREHOUSE_ID, itemCount: items.length } });
-        result = { orderId, status: 'staged', stagingWarehouseId: STAGING_WAREHOUSE_ID, itemCount: items.length };
-      return result;
+        await this.db.collection<any>('orders').updateOne({ _id: orderId }, { $set: { inventoryStatus, updatedAt: new Date() } }, { session });
+        await this.log(session, { orderId, stage: 'inventory.seller_stock_reservation.completed', status: 'succeeded', actor, correlationId, details: { stagingWarehouseId: STAGING_WAREHOUSE_ID, itemCount: items.length, inventoryStatus } });
+        return { orderId, status: inventoryStatus, stagingWarehouseId: STAGING_WAREHOUSE_ID, itemCount: items.length };
       });
     } catch (error: any) {
       await this.db.collection<any>('orderProcessingLogs').insertOne({

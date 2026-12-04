@@ -111,8 +111,15 @@ export class WorkspaceOfferService extends WebWorkspaceBaseService {
     if (!isObjectIdOrHexString(id)) throw new NotFoundException();
     const location = await this.entries.findOne({
       _id: new Types.ObjectId(input.locationId), section: Section.Orchards, memberId: member._id,
-    }, { projection: { title: 1 } });
+    }, { projection: { title: 1, 'location.latitude': 1, 'location.longitude': 1 } });
     if (!location) throw new BadRequestException('موقعیت انتخاب‌شده معتبر نیست.');
+    const latitude = location.location?.latitude;
+    const longitude = location.location?.longitude;
+    if (latitude === null || latitude === undefined || longitude === null || longitude === undefined ||
+        !Number.isFinite(Number(latitude)) || Math.abs(Number(latitude)) > 90 ||
+        !Number.isFinite(Number(longitude)) || Math.abs(Number(longitude)) > 180) {
+      throw new BadRequestException('موقعیت انتخاب‌شده مختصات معتبر ندارد؛ موقعیت را دوباره روی نقشه ثبت کنید.');
+    }
     const updated = await this.entries.updateOne({
       _id: new Types.ObjectId(id), section: Section.Products, memberId: member._id,
     }, { $set: { 'offer.locationId': location._id, 'offer.locationTitle': location.title, updatedAt: new Date() } });
@@ -124,8 +131,15 @@ export class WorkspaceOfferService extends WebWorkspaceBaseService {
     if (!member.producerType || member.sellerReview?.status !== 'approved') throw new ForbiddenException('حساب تولیدکننده شما هنوز تأیید نشده است.');
     const location = input.locationId ? await this.entries.findOne({
       _id: new Types.ObjectId(input.locationId), section: Section.Orchards, memberId: member._id,
-    }, { projection: { title: 1 } }) : null;
+    }, { projection: { title: 1, 'location.latitude': 1, 'location.longitude': 1 } }) : null;
     if (input.locationId && !location) throw new BadRequestException('موقعیت انتخاب‌شده معتبر نیست.');
+    const latitude = location?.location?.latitude;
+    const longitude = location?.location?.longitude;
+    if (location && (latitude === null || latitude === undefined || longitude === null || longitude === undefined ||
+        !Number.isFinite(Number(latitude)) || Math.abs(Number(latitude)) > 90 ||
+        !Number.isFinite(Number(longitude)) || Math.abs(Number(longitude)) > 180)) {
+      throw new BadRequestException('موقعیت انتخاب‌شده مختصات معتبر ندارد؛ موقعیت را دوباره روی نقشه ثبت کنید.');
+    }
     const products = this.db.collection('products');
     const fields = { name: 1, kind: 1, masterId: 1, categoryId: 1, saleUnit: 1, sku: 1, description: 1, price: 1 };
     const productId = new Types.ObjectId(input.productId);

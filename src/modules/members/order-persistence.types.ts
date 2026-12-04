@@ -10,6 +10,13 @@ export interface OrderItemInput {
   unitsPerPack: number;
   price: { min: number; max: number };
   producerPrice: number;
+  commissionCategoryId?: string;
+  commissionCategoryName?: string;
+  commissionRateBps?: number;
+  commissionRatePercent?: number;
+  commissionSourceCategoryId?: string;
+  commissionSourceCategoryName?: string;
+  commissionPolicyVersion?: number;
   pickupLocation?: { id: string; title?: string; details?: string; latitude?: number; longitude?: number; city?: string; province?: string };
   offerId: string;
   sellerId?: string;

@@ -149,7 +149,7 @@ export abstract class FinancialCoreBaseService {
   }
 
   protected async ensureWallet(session: ClientSession, memberId: Types.ObjectId) {
-    const member = await this.members.findOne({ _id: memberId }, { session, projection: { _id: 1, karshaBalance: 1 } });
+    const member = await this.members.findOne({ _id: memberId }, { session, projection: { _id: 1, karshaBalance: 1, currencyPreference: 1, currencyChangeLock: 1 } });
     if (!member) throw new NotFoundException('مشتری پیدا نشد.');
     await this.wallets.updateOne({ memberId }, {
       $setOnInsert: { memberId, reservedKarsa: 0, currency: 'KARSA', createdAt: new Date() },
@@ -158,12 +158,12 @@ export abstract class FinancialCoreBaseService {
     return member;
   }
 
-  protected async addKarsaLot(session: ClientSession, memberId: Types.ObjectId, amount: number, source: string, sourceId: string) {
+  protected async addKarsaLot(session: ClientSession, memberId: Types.ObjectId, amount: number, source: string, sourceId: string, decayExempt = false) {
     const now = new Date();
     await this.lots.insertOne({
       _id: new Types.ObjectId(), memberId, source, sourceRef: sourceId,
       originalAmount: amount, remainingAmount: amount, createdAt: now, anchorAt: now,
-      decayPeriods: 0, nextDecayAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+      decayPeriods: 0, decayExempt, nextDecayAt: decayExempt ? null : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
       status: 'active', createdBy: 'financial_core',
     }, { session });
   }
@@ -171,11 +171,13 @@ export abstract class FinancialCoreBaseService {
   protected async issueKarsa(session: ClientSession, memberId: Types.ObjectId, atoms: bigint, source: string, sourceId: string, reason: string) {
     const amount = this.karsaNumber(atoms);
     const member = await this.ensureWallet(session, memberId);
+    if (member.currencyChangeLock) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ کمی بعد دوباره تلاش کنید.');
     const before = Number(member.karshaBalance || 0);
     const after = before + amount;
     if (!Number.isFinite(after)) throw new ConflictException('موجودی قابل محاسبه نیست.');
-    await this.members.updateOne({ _id: memberId }, { $inc: { karshaBalance: amount }, $set: { updatedAt: new Date() } }, { session });
-    await this.addKarsaLot(session, memberId, amount, source, sourceId);
+    const issued = await this.members.updateOne({ _id: memberId, currencyChangeLock: { $ne: true } }, { $inc: { karshaBalance: amount }, $set: { updatedAt: new Date() } }, { session });
+    if (!issued.modifiedCount) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ شارژ دوباره تلاش شود.');
+    await this.addKarsaLot(session, memberId, amount, source, sourceId, member.currencyPreference === 'IRR');
     await this.legacyLedger.insertOne({
       _id: new Types.ObjectId(), memberId, type: source, amount, balanceAfter: after,
       reason, actor: 'financial_core', idempotencyKey: 'financial:' + sourceId,

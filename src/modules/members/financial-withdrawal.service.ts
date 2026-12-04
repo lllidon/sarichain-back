@@ -27,6 +27,7 @@ export class FinancialWithdrawalService extends FinancialCoreBaseService {
       const existing = await this.withdrawals.findOne({ idempotencyKey: scopedIdempotencyKey }, { session });
       if (existing) return;
       const member = await this.ensureWallet(session, memberObjectId);
+      if (member.currencyChangeLock) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ کمی بعد دوباره تلاش کنید.');
       const available = BigInt(Math.max(0, Math.round(Number(member.karshaBalance || 0) * Number(KARSA_SCALE))));
       if (available < atoms) throw new BadRequestException('موجودی آزاد کارسا کافی نیست.');
       const amount = this.karsaNumber(atoms);
@@ -47,7 +48,7 @@ export class FinancialWithdrawalService extends FinancialCoreBaseService {
       }
       if (remaining > 0.00000001) throw new ConflictException('سهمیه‌های کارسا با موجودی کیف پول تطابق ندارد.');
       const balanceAfter = Number((Number(member.karshaBalance || 0) - amount).toFixed(8));
-      const debited = await this.members.updateOne({ _id: memberObjectId, karshaBalance: { $gte: amount } }, {
+      const debited = await this.members.updateOne({ _id: memberObjectId, currencyChangeLock: { $ne: true }, karshaBalance: { $gte: amount } }, {
         $inc: { karshaBalance: -amount }, $set: { updatedAt: new Date() },
       }, { session });
       if (!debited.modifiedCount) throw new ConflictException('موجودی کیف پول هم‌زمان تغییر کرده است؛ دوباره تلاش کنید.');
@@ -91,7 +92,11 @@ export class FinancialWithdrawalService extends FinancialCoreBaseService {
       if (status === 'rejected') {
         const memberId = request.memberId as Types.ObjectId;
         const amount = Number(request.amountKarsa);
-        await this.members.updateOne({ _id: memberId }, { $inc: { karshaBalance: amount }, $set: { updatedAt: now } }, { session });
+        const memberBeforeRelease = await this.members.findOne({ _id: memberId }, { session });
+        if (!memberBeforeRelease) throw new ConflictException('کیف پول مشتری پیدا نشد.');
+        if (memberBeforeRelease.currencyChangeLock) throw new ConflictException('کیف پول در حال تغییر واحد حساب است؛ بررسی برداشت را دوباره تلاش کنید.');
+        const released = await this.members.updateOne({ _id: memberId, currencyChangeLock: { $ne: true } }, { $inc: { karshaBalance: amount }, $set: { updatedAt: now } }, { session });
+        if (!released.modifiedCount) throw new ConflictException('کیف پول هم‌زمان در حال تغییر است؛ بررسی برداشت را دوباره تلاش کنید.');
         await this.wallets.updateOne({ memberId }, { $inc: { reservedKarsa: -amount }, $set: { updatedAt: now } }, { session });
         for (const allocation of (request.allocations || [])) {
           await this.lots.updateOne({ _id: allocation.lotId, memberId }, {

@@ -119,6 +119,9 @@ export class Product extends CatalogEntry {
   @Prop({ trim: true, maxlength: 40 })
   saleUnit?: string;
 
+  @Prop({ trim: true, lowercase: true, maxlength: 30, match: /^[a-z0-9][a-z0-9-]{0,29}$/ })
+  saleUnitCode?: string;
+
   @Prop({ type: [SchemaFactory.createForClass(SaleUnit)], default: undefined })
   saleUnits?: SaleUnit[];
 

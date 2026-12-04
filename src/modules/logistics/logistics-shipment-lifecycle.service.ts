@@ -45,7 +45,9 @@ export class LogisticsShipmentLifecycleService {
     const claimResult = await this.shipments.updateOne(
       { _id: id, status: 'offered', expiresAt: { $gt: now } },
       { $set: { status: 'accepting', assignedDriverId: driver._id, driverName: driver.organization || driver.fullName,
-        vehicleType: match.vehicleType, loadingDate, loadingSlot, acceptingAt: now, updatedAt: now } },
+        vehicleType: match.vehicleType, vehicleModel: match.model,
+        vehicleCapacityKg: match.capacityKg, vehicleCapacityM3: match.capacityM3,
+        loadingDate, loadingSlot, acceptingAt: now, updatedAt: now } },
     );
     if (!claimResult.modifiedCount) throw new ConflictException('این محموله هم‌زمان توسط راننده دیگری پذیرفته شده است.');
     const allocations = new Map((shipment.orderAllocations ?? []).map((item: any) => [String(item.orderId), item]));
@@ -112,7 +114,8 @@ export class LogisticsShipmentLifecycleService {
       if (locked.length) await this.db.collection<any>('logistics_order_locks').deleteMany({ _id: { $in: locked }, shipmentId: id });
       await this.shipments.updateOne({ _id: id, status: 'accepting', assignedDriverId: driver._id },
         { $set: { status: 'offered', lastAcceptanceError: error instanceof Error ? error.message : String(error), updatedAt: new Date() },
-          $unset: { assignedDriverId: '', driverName: '', vehicleType: '', loadingDate: '', loadingSlot: '', acceptingAt: '' } });
+          $unset: { assignedDriverId: '', driverName: '', vehicleType: '', vehicleModel: '',
+            vehicleCapacityKg: '', vehicleCapacityM3: '', loadingDate: '', loadingSlot: '', acceptingAt: '' } });
       throw error;
     }
   }

@@ -166,17 +166,12 @@ export class LogisticsBatchingService {
           remaining.delete(selected.orderId);
         }
 
-        if (group.length >= policy.aggregation.minOrders) {
-          const batchCreated = await this.batchService.createBatch(group, policy);
-          if (batchCreated) created++;
-          else {
-            // Keep the remaining orders available to seed a different compatible cluster.
-            for (const item of group.slice(1)) remaining.add(item.orderId);
-          }
-        } else {
-          // A lone anchor should not consume otherwise compatible orders in a later pass.
-          for (const item of group.slice(1)) remaining.add(item.orderId);
+        if (group.length >= policy.aggregation.minOrders &&
+            await this.batchService.createBatch(group, policy)) {
+          created++;
         }
+        // Every selected candidate is considered once per worker pass. If a batch cannot
+        // be offered (e.g. savings threshold), the next scheduled pass can reconsider it.
       }
       return { created };
     } catch (error) {

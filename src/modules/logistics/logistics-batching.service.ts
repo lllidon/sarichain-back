@@ -68,7 +68,8 @@ export class LogisticsBatchingService {
       await this.db.collection<any>('logistics_order_locks').deleteMany({ shipmentId: shipment._id });
       await this.shipments.updateOne({ _id: shipment._id, status: 'accepting' },
         { $set: { status: 'offered', recoveredAt: new Date(), lastAcceptanceError: 'Recovered incomplete acceptance after worker restart', updatedAt: new Date() },
-          $unset: { assignedDriverId: '', driverName: '', vehicleType: '', loadingDate: '', loadingSlot: '', acceptingAt: '' } });
+          $unset: { assignedDriverId: '', driverName: '', vehicleType: '', vehicleModel: '',
+            vehicleCapacityKg: '', vehicleCapacityM3: '', loadingDate: '', loadingSlot: '', acceptingAt: '' } });
       this.logger.warn('Recovered incomplete consolidated shipment acceptance: ' + String(shipment._id));
     }
   }

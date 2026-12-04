@@ -314,7 +314,10 @@ export class InternalBusinessOrdersController implements OnModuleInit {
           sku: String(line.sku ?? offer.sku ?? ''),
           sourcePriceMinor: Number.isSafeInteger(sourcePriceMinor) ? sourcePriceMinor : null,
           sourceCurrencyCode,
-          exchangeRateTomanPerKarsha: Number(line.exchangeRateTomanPerKarsha ?? offer.exchangeRateTomanPerKarsha) || null,
+          exchangeRateTomanPerKarsha: Number(line.exchangeRateTomanPerKarsha ?? offer.exchangeRateTomanPerKarsha) > 0
+            ? Number(line.exchangeRateTomanPerKarsha ?? offer.exchangeRateTomanPerKarsha)
+            : (sourcePriceMinor > 0 && Number(line.producerUnitPrice) > 0
+              ? (sourcePriceMinor / 10) / (Number(line.producerUnitPrice) / 1_000_000) : null),
           commissionRateBps: Number(line.commissionRateBps ?? 0),
           commissionCategoryId: line.commissionCategoryId ?? null,
           commissionCategoryName: line.commissionCategoryName ?? null,

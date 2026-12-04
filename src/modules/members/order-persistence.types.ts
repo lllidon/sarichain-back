@@ -10,6 +10,10 @@ export interface OrderItemInput {
   unitsPerPack: number;
   price: { min: number; max: number };
   producerPrice: number;
+  businessId?: string;
+  businessProductId?: string;
+  producerPriceMinor?: number;
+  producerCurrencyCode?: string;
   commissionCategoryId?: string;
   commissionCategoryName?: string;
   commissionRateBps?: number;

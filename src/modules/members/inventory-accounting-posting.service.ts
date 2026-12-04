@@ -115,19 +115,35 @@ export class InventoryAccountingPostingService extends InventoryWorkflowBaseServ
         if (!order) throw new NotFoundException('سفارش پیدا نشد.');
         const metaCollection = this.db.collection<any>('orderMeta');
         const meta = await metaCollection.findOne({ _id: orderId }, { session });
-        const businessDocument = meta?.accounting?.businessDocuments?.[businessId];
-        if (businessDocument?.syncStatus === 'synced') {
-          if (String(businessDocument.externalDocumentId) !== externalDocumentId) {
-            throw new ConflictException('این سفارش برای کسب‌وکار قبلاً با سند حسابداری دیگری ثبت شده است.');
-          }
-          return { orderId, businessId, status: 'posted', idempotent: true, externalDocumentId };
-        }
-
         const reservationCollection = this.db.collection<any>('inventoryReservations');
         const rows = await reservationCollection.find(
           { orderId, offerId: { $in: offerIds } }, { session },
         ).toArray();
         if (!rows.length) throw new ConflictException('رزرو موجودی این کسب‌وکار برای سفارش پیدا نشد.');
+
+        const businessDocument = meta?.accounting?.businessDocuments?.[businessId];
+        if (businessDocument?.syncStatus === 'synced') {
+          const canonicalDocumentId = String(businessDocument.externalDocumentId ?? '');
+          if (canonicalDocumentId !== externalDocumentId) {
+            // A previous application version could acknowledge the same invoice by its
+            // display number while a retry now supplies its immutable Mongo invoice ID.
+            // Treat this as an idempotent retry only when every reservation for this
+            // business is already posted against the exact document stored on the order.
+            const alreadyPostedToCanonicalDocument = Boolean(canonicalDocumentId) &&
+              rows.every(row => row.status === 'posted' &&
+                String(row.accountingDocumentId ?? '') === canonicalDocumentId);
+            if (!alreadyPostedToCanonicalDocument) {
+              throw new ConflictException('این سفارش برای کسب‌وکار قبلاً با سند حسابداری دیگری ثبت شده است.');
+            }
+            return {
+              orderId, businessId, status: 'posted', idempotent: true,
+              externalDocumentId: canonicalDocumentId,
+              requestedExternalDocumentId: externalDocumentId,
+              legacyDocumentReference: true,
+            };
+          }
+          return { orderId, businessId, status: 'posted', idempotent: true, externalDocumentId: canonicalDocumentId };
+        }
         for (const row of rows) {
           if (row.status === 'posted') {
             if (String(row.accountingDocumentId ?? '') !== externalDocumentId) {

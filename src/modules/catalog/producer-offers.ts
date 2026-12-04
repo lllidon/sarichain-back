@@ -83,10 +83,36 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
     : null;
   const rateTomanPerKarsha = Number(activeRate?.rateTomanPerKarsha);
   const locationIds = rows.flatMap(row => row.offer.locationId ? [row.offer.locationId] : []);
-  const locationRows = locationIds.length ? await db.collection('web_workspace_entries').find({
-    _id: { $in: locationIds }, section: 'orchards',
-  }, { projection: { title: 1, details: 1, 'location.latitude': 1, 'location.longitude': 1 } }).toArray() : [];
+  const sellerIds = [...new Map(rows.map(row => [String(row.memberId), row.memberId])).values()];
+  const unassignedSellerIds = [...new Map(rows
+    .filter(row => !row.offer.locationId && !row.offer.businessId && !row.offer.source)
+    .map(row => [String(row.memberId), row.memberId])).values()];
+  const [locationRows, unassignedOrchards] = await Promise.all([
+    locationIds.length ? db.collection('web_workspace_entries').find({
+      _id: { $in: locationIds }, section: 'orchards', memberId: { $in: sellerIds },
+    }, { projection: { memberId: 1, title: 1, details: 1, 'location.city': 1, 'location.province': 1, 'location.latitude': 1, 'location.longitude': 1 } }).toArray() : [],
+    unassignedSellerIds.length ? db.collection('web_workspace_entries').find({
+      section: 'orchards', memberId: { $in: unassignedSellerIds },
+    }, { projection: { memberId: 1, title: 1, details: 1, 'location.city': 1, 'location.province': 1, 'location.latitude': 1, 'location.longitude': 1 } }).toArray() : [],
+  ]);
   const locations = new Map(locationRows.map(location => [String(location._id), location]));
+  const validProducerOrchards = new Map<string, any[]>();
+  for (const orchard of unassignedOrchards) {
+    const latitude = orchard.location?.latitude;
+    const longitude = orchard.location?.longitude;
+    const valid = latitude !== null && latitude !== undefined && longitude !== null && longitude !== undefined &&
+      Number.isFinite(Number(latitude)) && Math.abs(Number(latitude)) <= 90 &&
+      Number.isFinite(Number(longitude)) && Math.abs(Number(longitude)) <= 180;
+    if (!valid) continue;
+    const sellerId = String(orchard.memberId);
+    const candidates = validProducerOrchards.get(sellerId) ?? [];
+    candidates.push(orchard);
+    validProducerOrchards.set(sellerId, candidates);
+  }
+  const singleProducerOrchards = new Map(
+    [...validProducerOrchards.entries()].filter(([, candidates]) => candidates.length === 1)
+      .map(([sellerId, candidates]) => [sellerId, candidates[0]]),
+  );
 
   const businessIds = [...new Set(rows.flatMap(row => {
     const id = String(row.offer.businessId ?? '');
@@ -125,11 +151,23 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
     const storedPickup = row.offer.pickupLocation;
     const legacyLocation = row.offer.locationId ? locations.get(String(row.offer.locationId)) : undefined;
     const storedPickupValid = Boolean(storedPickup &&
+      storedPickup.latitude !== null && storedPickup.latitude !== undefined &&
+      storedPickup.longitude !== null && storedPickup.longitude !== undefined &&
       Number.isFinite(Number(storedPickup.latitude)) && Math.abs(Number(storedPickup.latitude)) <= 90 &&
       Number.isFinite(Number(storedPickup.longitude)) && Math.abs(Number(storedPickup.longitude)) <= 180);
-    const legacyPickupValid = Boolean(legacyLocation &&
-      Number.isFinite(legacyLocation.location?.latitude) && Math.abs(Number(legacyLocation.location.latitude)) <= 90 &&
-      Number.isFinite(legacyLocation.location?.longitude) && Math.abs(Number(legacyLocation.location.longitude)) <= 180);
+    const legacyOwnedBySeller = Boolean(legacyLocation && String(legacyLocation.memberId) === String(row.memberId));
+    const legacyPickupValid = Boolean(legacyOwnedBySeller &&
+      legacyLocation.location?.latitude !== null && legacyLocation.location?.latitude !== undefined &&
+      legacyLocation.location?.longitude !== null && legacyLocation.location?.longitude !== undefined &&
+      Number.isFinite(Number(legacyLocation.location.latitude)) && Math.abs(Number(legacyLocation.location.latitude)) <= 90 &&
+      Number.isFinite(Number(legacyLocation.location.longitude)) && Math.abs(Number(legacyLocation.location.longitude)) <= 180);
+    const producerOrchard = !row.offer.locationId && !businessId && !row.offer.source
+      ? singleProducerOrchards.get(String(row.memberId))
+      : undefined;
+    const producerOrchardValid = Boolean(producerOrchard);
+    const producerOrchardCount = !row.offer.locationId && !businessId && !row.offer.source
+      ? (validProducerOrchards.get(String(row.memberId))?.length ?? 0)
+      : 0;
     const pickupLocation = storedPickupValid
       ? {
           id: String(storedPickup!.id ?? row.offer.businessProductId ?? row._id),
@@ -141,18 +179,29 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
           city: storedPickup!.city || producer.city,
           province: storedPickup!.province || producer.province,
         }
-      : legacyLocation ? {
-          id: String(legacyLocation._id),
-          title: legacyLocation.title,
-          details: legacyLocation.details,
-          latitude: legacyLocation.location?.latitude,
-          longitude: legacyLocation.location?.longitude,
-          city: producer.city,
-          province: producer.province,
+      : legacyPickupValid ? {
+          id: String(legacyLocation!._id),
+          title: legacyLocation!.title,
+          details: legacyLocation!.details,
+          latitude: Number(legacyLocation!.location.latitude),
+          longitude: Number(legacyLocation!.location.longitude),
+          city: legacyLocation!.location?.city || producer.city,
+          province: legacyLocation!.location?.province || producer.province,
+        }
+      : producerOrchardValid ? {
+          id: String(producerOrchard._id),
+          title: producerOrchard.title,
+          ...(producerOrchard.details && { details: producerOrchard.details }),
+          latitude: Number(producerOrchard.location.latitude),
+          longitude: Number(producerOrchard.location.longitude),
+          city: producerOrchard.location?.city || producer.city,
+          province: producerOrchard.location?.province || producer.province,
         } : undefined;
     const pickupLocationDiagnostics: PublicOffer['pickupLocationDiagnostics'] = {
-      resolvedSource: storedPickupValid ? 'business_warehouse' : legacyLocation ? 'legacy_orchard' : 'none',
-      resolvedValid: storedPickupValid || legacyPickupValid,
+      resolvedSource: storedPickupValid ? 'business_warehouse'
+        : legacyPickupValid ? 'legacy_orchard'
+          : producerOrchardValid ? 'producer_single_orchard' : 'none',
+      resolvedValid: storedPickupValid || legacyPickupValid || producerOrchardValid,
       stored: storedPickup ? {
         id: storedPickup.id ?? null,
         title: storedPickup.title ?? null,
@@ -165,12 +214,15 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       } : null,
       legacy: row.offer.locationId ? {
         id: String(row.offer.locationId),
-        found: Boolean(legacyLocation),
+        found: legacyOwnedBySeller,
         title: legacyLocation?.title ?? null,
         latitude: legacyLocation?.location?.latitude ?? null,
         longitude: legacyLocation?.location?.longitude ?? null,
         valid: legacyPickupValid,
       } : null,
+      producerLocations: !row.offer.locationId && !businessId && !row.offer.source
+        ? { validCount: producerOrchardCount, fallbackApplied: producerOrchardValid }
+        : null,
     };
     offers.push({
       id: String(row._id), sellerId: String(row.memberId),
@@ -211,7 +263,7 @@ interface PublicOffer {
   unit: string;
   harvestDate?: string;
   pickupLocationDiagnostics: {
-    resolvedSource: 'business_warehouse' | 'legacy_orchard' | 'none';
+    resolvedSource: 'business_warehouse' | 'legacy_orchard' | 'producer_single_orchard' | 'none';
     resolvedValid: boolean;
     stored: {
       id: string | null;
@@ -231,6 +283,7 @@ interface PublicOffer {
       longitude: unknown;
       valid: boolean;
     } | null;
+    producerLocations: { validCount: number; fallbackApplied: boolean } | null;
   };
   pickupLocation?: { id: string; title?: string; details?: string; latitude?: number; longitude?: number; city?: string; province?: string };
 }

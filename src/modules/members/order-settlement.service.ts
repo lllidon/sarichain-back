@@ -131,14 +131,19 @@ export class OrderSettlementService {
         const sourceCurrencyCode = String(line.producerCurrencyCode ?? '').toUpperCase();
         const sourcePriceMinor = Number(line.producerPriceMinor);
         const baseQuantity = Number(line.baseQuantity ?? line.quantity);
-        const exchangeRate = Number(line.exchangeRateTomanPerKarsha);
+        const storedExchangeRate = Number(line.exchangeRateTomanPerKarsha);
+        const producerUnitPrice = Number(line.producerUnitPrice);
+        const exchangeRate = Number.isFinite(storedExchangeRate) && storedExchangeRate > 0
+          ? storedExchangeRate
+          : (Number.isFinite(producerUnitPrice) && producerUnitPrice > 0 ? (sourcePriceMinor / 10) / (producerUnitPrice / 1_000_000) : NaN);
         if (!Types.ObjectId.isValid(businessId) || sourceCurrencyCode !== 'IRR' ||
             !Number.isSafeInteger(sourcePriceMinor) || sourcePriceMinor <= 0 ||
-            !Number.isSafeInteger(baseQuantity) || baseQuantity <= 0 ||
+            !Number.isFinite(baseQuantity) || baseQuantity <= 0 || baseQuantity > 1_000_000_000 ||
+            Math.abs(baseQuantity * 1_000_000 - Math.round(baseQuantity * 1_000_000)) > 0.000001 ||
             !Number.isFinite(exchangeRate) || exchangeRate <= 0) {
           throw new ConflictException('اطلاعات ریالی و نرخ تبدیل ثبت‌شده برای تسویه کسب‌وکار معتبر نیست.');
         }
-        const grossIrrMinor = sourcePriceMinor * baseQuantity;
+        const grossIrrMinor = Math.round(sourcePriceMinor * baseQuantity);
         if (!Number.isSafeInteger(grossIrrMinor) || grossIrrMinor <= 0) {
           throw new ConflictException('مبلغ ریالی سفارش کسب‌وکار بیش از حد مجاز است.');
         }
@@ -277,7 +282,7 @@ export class OrderSettlementService {
       commissionAmountMinor: item.commissionAmountMinor,
       payoutAmountMinor: item.payoutAmountMinor,
       karshaPayoutMinor: item.karshaPayoutMinor,
-      exchangeRateTomanPerKarsha: item.exchangeRates.size === 1 ? [...item.exchangeRates][0] : null,
+      exchangeRateTomanPerKarsha: item.exchangeRates.size ? [...item.exchangeRates][0] : null,
       exchangeRateSnapshots: [...item.exchangeRates].sort((a, b) => a - b),
       categories: [...item.categories.values()],
       deliveredAt: now, createdAt: now, schemaVersion: 1,

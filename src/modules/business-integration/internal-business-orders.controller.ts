@@ -438,12 +438,14 @@ export class InternalBusinessOrdersController implements OnModuleInit {
       orderId, businessId, coreMemberId, externalDocumentId, actor,
       'business-accounting:' + businessId + ':' + orderId,
     );
+    const canonicalExternalDocumentId = String((result as any)?.externalDocumentId ?? externalDocumentId);
     await this.db.collection<any>('orderMeta').updateOne(
       { _id: orderId },
       { $set: {
         ['businessSync.' + businessId]: {
           status: 'synced',
-          externalDocumentId,
+          externalDocumentId: canonicalExternalDocumentId,
+          ...(canonicalExternalDocumentId !== externalDocumentId ? { requestedExternalDocumentId: externalDocumentId } : {}),
           syncedAt: new Date(),
         },
         updatedAt: new Date(),

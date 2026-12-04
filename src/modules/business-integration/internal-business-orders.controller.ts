@@ -393,7 +393,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     const offerRows = await this.getBusinessOfferIds(businessId, coreMemberId);
     const offerIds = offerRows.map(row => String(row._id));
     await this.assertOrderBelongsToBusiness(orderId, businessId, coreMemberId, offerIds);
-    return this.sellerFulfillment.update(new Types.ObjectId(coreMemberId), orderId, status);
+    return this.sellerFulfillment.update(new Types.ObjectId(coreMemberId), orderId, status, { source: 'business_panel' });
   }
 
   @Post(':businessId/:orderId/ack')

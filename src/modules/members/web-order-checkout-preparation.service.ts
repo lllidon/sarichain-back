@@ -128,6 +128,8 @@ export class WebOrderCheckoutPreparationService {
         unitName: unit?.name ?? offer.unit, unitsPerPack,
         price: { min: customerFacingPrice(offer.price), max: customerFacingPrice(offer.price) },
         producerPrice: offer.price, pickupLocation: offer.pickupLocation,
+        businessId: offer.businessId, businessProductId: offer.businessProductId,
+        producerPriceMinor: offer.sourcePriceMinor, producerCurrencyCode: offer.sourceCurrencyCode,
         commissionCategoryId: categoryId || undefined,
         commissionCategoryName: commission?.categoryName ?? undefined,
         commissionRateBps: commission?.rateBps ?? 0,

@@ -92,16 +92,10 @@ export class LogisticsDriverOffersService {
     }
 
     const now = new Date();
-    const [orders, metadata, shipments, assignedShipments] = await Promise.all([
+    const [orders, shipments, assignedShipments] = await Promise.all([
       this.orders.find({ status: 'ready_for_pickup', 'delivery.driverId': { $exists: false },
         'delivery.method': { $ne: 'pickup_at_farm' } })
         .sort({ createdAt: 1 }).limit(100).toArray(),
-      this.db.collection<any>('orderMeta').find({
-        _id: { $in: [] },
-        'payment.status': 'paid',
-        'payment.settlementStatus': 'held',
-        'payment.escrowAccountCode': { $type: 'string' },
-      }, { projection: { _id: 1 } }).toArray(),
       this.shipments.find({ status: 'offered', expiresAt: { $gt: now } }).sort({ createdAt: 1 }).limit(50).toArray(),
       this.shipments.find({ status: 'assigned', assignedDriverId: driverId }).sort({ acceptedAt: -1 }).limit(50).toArray(),
     ]);

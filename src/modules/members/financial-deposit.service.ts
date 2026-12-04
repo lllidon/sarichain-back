@@ -22,7 +22,7 @@ export class FinancialDepositService extends FinancialCoreBaseService {
 
   async summary(memberId: string) {
     const id = new Types.ObjectId(memberId);
-    const member = await this.members.findOne({ _id: id }, { projection: { karshaBalance: 1 } });
+    const member = await this.members.findOne({ _id: id }, { projection: { karshaBalance: 1, currencyPreference: 1 } });
     if (!member) throw new NotFoundException('مشتری پیدا نشد.');
     const wallet = await this.wallets.findOne({ memberId: id });
     const pending = await this.withdrawals.aggregate([
@@ -36,6 +36,8 @@ export class FinancialDepositService extends FinancialCoreBaseService {
       totalKarsa: balance + Number(wallet?.reservedKarsa || 0),
       rateTomanPerKarsha: rate ? Number(rate.rateTomanPerKarsha) : null,
       equivalentToman: rate ? Math.floor(balance * Number(rate.rateTomanPerKarsha)) : null,
+      equivalentRial: rate ? Math.ceil(balance * Number(rate.rateTomanPerKarsha) * 10) : null,
+      currencyPreference: member.currencyPreference || 'KARSA',
       pendingWithdrawalKarsa: Number(pending[0]?.amount || 0), currency: 'TOMAN',
     };
   }

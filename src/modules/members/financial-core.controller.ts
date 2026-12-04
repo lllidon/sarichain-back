@@ -89,12 +89,18 @@ export class WebFinancialController {
 @UseGuards(AccessTokenGuard)
 @Controller('admin/financial')
 export class AdminFinancialController {
-  constructor(private readonly financial: FinancialCoreService) {}
+  constructor(private readonly financial: FinancialCoreService, private readonly accounts: MarketplaceAccounts) {}
 
   private authorize(request: AccessRequest) {
     if (!['management', 'admin'].includes(request.access.role)) {
       throw new BadRequestException('دسترسی مدیریت مالی لازم است.');
     }
+  }
+
+  @Get('currency-preferences')
+  currencyPreferences(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.accounts.listCurrencyPreferenceChanges();
   }
 
   @Get('dashboard')

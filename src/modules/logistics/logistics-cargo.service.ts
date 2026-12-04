@@ -23,18 +23,23 @@ export class LogisticsCargoService {
     const productById = new Map(products.map(product => [String(product._id), product]));
     const pickups = new Map<string, Point>();
     let weightKg = 0, volumeM3 = 0, refrigerated = false, fragile = false;
+    let weightEstimated = false, volumeEstimated = false;
     const temperatureBands = new Set<string>();
     for (const line of lines) {
       const product = productById.get(String(line.productId));
       const physical = product?.physical ?? {};
       const quantity = Number(line.baseQuantity ?? line.quantity ?? 0);
       if (!Number.isFinite(quantity) || quantity <= 0) return null;
-      const unitWeightKg = typeof physical.shippingWeightG === 'number' && physical.shippingWeightG > 0
-        ? physical.shippingWeightG / 1000 : 1;
+      const hasShippingWeight = typeof physical.shippingWeightG === 'number' && physical.shippingWeightG > 0;
+      const unitWeightKg = hasShippingWeight ? physical.shippingWeightG / 1000 : 1;
+      if (!hasShippingWeight) weightEstimated = true;
       const dimensions = physical.shippingDimensions;
-      const unitVolumeM3 = dimensions && [dimensions.lengthMm, dimensions.widthMm, dimensions.heightMm].every((v: unknown) => typeof v === 'number' && v > 0)
+      const hasShippingDimensions = Boolean(dimensions &&
+        [dimensions.lengthMm, dimensions.widthMm, dimensions.heightMm].every((v: unknown) => typeof v === 'number' && v > 0));
+      const unitVolumeM3 = hasShippingDimensions
         ? dimensions.lengthMm * dimensions.widthMm * dimensions.heightMm / 1_000_000_000
         : unitWeightKg / (Number(physical.standardDensityKgM3) > 0 ? Number(physical.standardDensityKgM3) : 250);
+      if (!hasShippingDimensions) volumeEstimated = true;
       weightKg += unitWeightKg * quantity;
       volumeM3 += unitVolumeM3 * quantity;
       const cold = Boolean(physical.requiresRefrigeration);
@@ -65,6 +70,7 @@ export class LogisticsCargoService {
     return {
       orderId, orderNumber: String(order.orderNumber ?? orderId),
       weightKg: roundKar(weightKg), volumeM3: roundKar(volumeM3), billableWeightKg: roundKar(billableWeightKg),
+      weightEstimated, volumeEstimated,
       refrigerated, fragile, temperatureBand: [...temperatureBands][0] ?? 'ambient',
       pickups: [...pickups.values()], destination: {
         latitude: destination.latitude, longitude: destination.longitude,

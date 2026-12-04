@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Error as MongoError, HydratedDocument, isObjectIdOrHexString, Model } from 'mongoose';
+import { Connection, Error as MongoError, HydratedDocument, isObjectIdOrHexString, Model, Types } from 'mongoose';
 import { verifyPassword } from '../auth/password';
 import { LocationsService } from '../locations/locations.service';
 import { MarketplaceLoginDto, MarketplaceProfileDto } from './marketplace.dto';
@@ -66,12 +66,20 @@ export class MarketplaceAccounts {
     return member;
   }
 
-  private view(member: MarketplaceMember) {
+  private async view(member: MarketplaceMember) {
+    const activeRate = await this.connection.db!.collection<any>('financial_rate_versions').findOne(
+      { status: 'active' }, { sort: { effectiveFrom: -1 } },
+    ).catch(() => null);
+    const rateTomanPerKarsha = Number(activeRate?.rateTomanPerKarsha) > 0 ? Number(activeRate.rateTomanPerKarsha) : null;
+    const karshaBalance = Number(member.karshaBalance ?? 0);
     return {
       fullName: member.fullName, phone: member.phone, email: member.email, organization: member.organization,
       address: member.address, province: member.province, city: member.city,
       deliveryAddresses: member.deliveryAddresses ?? [],
-      karshaBalance: Number(member.karshaBalance ?? 0),
+      karshaBalance,
+      currencyPreference: member.currencyPreference || 'KARSA',
+      rateTomanPerKarsha,
+      equivalentRial: rateTomanPerKarsha == null ? null : Math.ceil(karshaBalance * rateTomanPerKarsha * 10),
       onboardingKarshaAwarded: Boolean(member.onboardingKarshaAwardedAt),
       provinceCode: member.provinceCode, cityCode: member.cityCode, customerType: member.customerType,
       producerType: member.producerType, productionActivity: member.productionActivity,
@@ -146,6 +154,95 @@ export class MarketplaceAccounts {
     };
   }
 
+  private async currencyPreferenceSnapshot(memberId: Types.ObjectId) {
+    const db = this.connection.db!;
+    const member = await db.collection<any>('members').findOne({ _id: memberId });
+    if (!member) throw new NotFoundException('مشتری پیدا نشد.');
+    const [wallet, lotRows, activeRate] = await Promise.all([
+      db.collection<any>('financial_wallets').findOne({ memberId }),
+      db.collection<any>('karsha_wallet_lots').aggregate([
+        { $match: { memberId, remainingAmount: { $gt: 0 } } },
+        { $group: { _id: null, balance: { $sum: '$remainingAmount' } } },
+      ]).toArray(),
+      db.collection<any>('financial_rate_versions').findOne({ status: 'active' }, { sort: { effectiveFrom: -1 } }),
+    ]);
+    const balanceKarsa = Number(member.karshaBalance ?? 0);
+    const reservedKarsa = Number(wallet?.reservedKarsa ?? 0);
+    const activeLotBalanceKarsa = Number(lotRows[0]?.balance ?? 0);
+    const rateTomanPerKarsha = Number(activeRate?.rateTomanPerKarsha) > 0 ? Number(activeRate.rateTomanPerKarsha) : null;
+    return {
+      currencyPreference: member.currencyPreference || 'KARSA', balanceKarsa, reservedKarsa, activeLotBalanceKarsa,
+      canChange: balanceKarsa === 0 && reservedKarsa === 0 && activeLotBalanceKarsa === 0 && !member.currencyChangeLock,
+      rateTomanPerKarsha, rateRialPerKarsha: rateTomanPerKarsha == null ? null : rateTomanPerKarsha * 10,
+      equivalentRial: rateTomanPerKarsha == null ? null : Math.ceil(balanceKarsa * rateTomanPerKarsha * 10),
+    };
+  }
+
+  async currencyPreference(authorization?: string) {
+    const member = await this.requireMember(authorization);
+    return this.currencyPreferenceSnapshot(member._id);
+  }
+
+  async changeCurrencyPreference(authorization: string | undefined, target: 'KARSA' | 'IRR') {
+    if (!['KARSA', 'IRR'].includes(target)) throw new BadRequestException('واحد حساب معتبر نیست.');
+    const member = await this.requireMember(authorization);
+    const memberId = member._id;
+    const db = this.connection.db!;
+    const members = db.collection<any>('members');
+    const current = member.currencyPreference || 'KARSA';
+    if (current === target) return { ...(await this.currencyPreferenceSnapshot(memberId)), changed: false };
+    const locked = await members.updateOne(
+      { _id: memberId, currencyChangeLock: { $ne: true }, karshaBalance: { $in: [0, null] } },
+      { $set: { currencyChangeLock: true, updatedAt: new Date() } },
+    );
+    if (!locked.modifiedCount) throw new ConflictException('برای تغییر واحد حساب، موجودی کیف پول باید صفر باشد و عملیات مالی هم‌زمانی در جریان نباشد.');
+    try {
+      const [wallet, lotRows, activeRate] = await Promise.all([
+        db.collection<any>('financial_wallets').findOne({ memberId }),
+        db.collection<any>('karsha_wallet_lots').aggregate([
+          { $match: { memberId, remainingAmount: { $gt: 0 } } },
+          { $group: { _id: null, balance: { $sum: '$remainingAmount' } } },
+        ]).toArray(),
+        db.collection<any>('financial_rate_versions').findOne({ status: 'active' }, { sort: { effectiveFrom: -1 } }),
+      ]);
+      const reservedKarsa = Number(wallet?.reservedKarsa ?? 0);
+      const activeLotBalanceKarsa = Number(lotRows[0]?.balance ?? 0);
+      if (reservedKarsa !== 0 || activeLotBalanceKarsa !== 0) throw new ConflictException('برای تغییر واحد حساب، موجودی رزروشده و سهمیه‌های فعال کارسا نیز باید صفر باشند.');
+      const rateTomanPerKarsha = Number(activeRate?.rateTomanPerKarsha) > 0 ? Number(activeRate.rateTomanPerKarsha) : null;
+      if (target === 'IRR' && rateTomanPerKarsha == null) throw new ConflictException('برای انتخاب نمایش ریالی، ابتدا باید نرخ معتبر کارسا منتشر شده باشد.');
+      const now = new Date();
+      const changed = await members.updateOne({ _id: memberId, currencyChangeLock: true, karshaBalance: { $in: [0, null] } }, {
+        $set: { currencyPreference: target, currencyPreferenceUpdatedAt: now, updatedAt: now },
+      });
+      if (!changed.modifiedCount) throw new ConflictException('وضعیت کیف پول هم‌زمان تغییر کرده است؛ دوباره تلاش کنید.');
+      const log = { _id: new Types.ObjectId(), memberId, fromCurrency: current, toCurrency: target, balanceKarsa: 0,
+        reservedKarsa, activeLotBalanceKarsa, rateTomanPerKarsha, rateVersionId: activeRate?._id ?? null,
+        actorId: memberId.toString(), source: 'self_service', createdAt: now };
+      await db.collection<any>('member_currency_preference_logs').insertOne(log);
+      await db.collection<any>('audit_logs').insertOne({ eventId: randomUUID(), eventName: 'currency_preference_changed',
+        actorType: 'marketplace_member', actorId: memberId.toString(), occurredAt: now, createdAt: now,
+        metadata: { fromCurrency: current, toCurrency: target, balanceKarsa: 0, reservedKarsa, activeLotBalanceKarsa, rateTomanPerKarsha, rateVersionId: activeRate?._id ?? null } }).catch(() => undefined);
+      const unlocked = await members.updateOne({ _id: memberId, currencyChangeLock: true }, { $unset: { currencyChangeLock: '' }, $set: { updatedAt: new Date() } });
+      if (!unlocked.modifiedCount) throw new ConflictException('تغییر واحد حساب ثبت شد اما قفل کیف پول آزاد نشد؛ پشتیبانی باید وضعیت را بررسی کند.');
+      return { ...(await this.currencyPreferenceSnapshot(memberId)), changed: true, changedAt: now };
+    } catch (error) {
+      await members.updateOne({ _id: memberId, currencyChangeLock: true }, { $set: { currencyPreference: current, updatedAt: new Date() }, $unset: { currencyChangeLock: '' } }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async listCurrencyPreferenceChanges() {
+    const items = await this.connection.db!.collection<any>('member_currency_preference_logs').aggregate([
+      { $sort: { createdAt: -1, _id: -1 } }, { $limit: 100 },
+      { $lookup: { from: 'members', localField: 'memberId', foreignField: '_id', as: 'member' } },
+      { $unwind: { path: '$member', preserveNullAndEmptyArrays: true } },
+      { $project: { memberId: 1, fromCurrency: 1, toCurrency: 1, balanceKarsa: 1, reservedKarsa: 1, activeLotBalanceKarsa: 1,
+        rateTomanPerKarsha: 1, rateVersionId: 1, actorId: 1, source: 1, createdAt: 1,
+        'member.fullName': 1, 'member.phone': 1, 'member.organization': 1 } },
+    ]).toArray();
+    return { items };
+  }
+
   async profile(authorization?: string) {
     return this.view(await this.requireMember(authorization));
   }
@@ -170,7 +267,7 @@ export class MarketplaceAccounts {
     // Role and service capabilities can only be granted by an approved account-upgrade request.
 
     try {
-      return this.view(await member.save());
+      return await this.view(await member.save());
     } catch (error) {
       if (error instanceof MongoError.VersionError) throw new ConflictException('پروفایل تغییر کرده است. دوباره بارگذاری کنید.');
       throw error;

@@ -111,21 +111,72 @@ export class LogisticsBatchingService {
         if (cargo) candidates.push(cargo);
       }
       const remaining = new Set(candidates.map(item => item.orderId));
+      const byId = new Map(candidates.map(item => [item.orderId, item]));
+      const routeFitScore = (group: Cargo[], candidate: Cargo) => {
+        if (candidate.refrigerated !== group[0].refrigerated ||
+            candidate.temperatureBand !== group[0].temperatureBand) return null;
+        if (candidate.originProvince !== group[0].originProvince ||
+            candidate.destinationProvince !== group[0].destinationProvince) return null;
+
+        const pickupAnchor = candidate.pickups[0];
+        const pickupDistances = group.map(item => distanceKm(item.pickups[0], pickupAnchor));
+        const destinationDistances = group.map(item => distanceKm(item.destination, candidate.destination));
+        if (pickupDistances.some(distance => distance > policy.aggregation.pickupRadiusKm) ||
+            destinationDistances.some(distance => distance > policy.aggregation.destinationRadiusKm)) return null;
+
+        const pickupStops = new Map<string, true>();
+        const destinationStops = new Map<string, true>();
+        for (const item of [...group, candidate]) {
+          for (const point of item.pickups) pickupStops.set([point.latitude, point.longitude].join(':'), true);
+          destinationStops.set([item.destination.latitude, item.destination.longitude].join(':'), true);
+        }
+        if (pickupStops.size > policy.aggregation.maxPickupStops ||
+            destinationStops.size > policy.aggregation.maxDropoffStops) return null;
+
+        // Prefer the closest compatible lane cluster; normalize distances so pickup and drop-off
+        // radii have equal influence on the deterministic grouping score.
+        const pickupScore = pickupDistances.reduce((sum, distance) => sum + distance, 0) /
+          Math.max(1, pickupDistances.length) / policy.aggregation.pickupRadiusKm;
+        const destinationScore = destinationDistances.reduce((sum, distance) => sum + distance, 0) /
+          Math.max(1, destinationDistances.length) / policy.aggregation.destinationRadiusKm;
+        return pickupScore + destinationScore;
+      };
+
       while (remaining.size >= policy.aggregation.minOrders) {
         const firstId = remaining.values().next().value as string;
-        const anchor = candidates.find(item => item.orderId === firstId)!;
+        const anchor = byId.get(firstId);
+        if (!anchor) { remaining.delete(firstId); continue; }
         const group: Cargo[] = [anchor];
         remaining.delete(firstId);
-        for (const candidate of candidates) {
-          if (!remaining.has(candidate.orderId) || group.length >= policy.aggregation.maxOrders) continue;
-          if (candidate.refrigerated !== anchor.refrigerated || candidate.temperatureBand !== anchor.temperatureBand) continue;
-          if (candidate.originProvince !== anchor.originProvince || candidate.destinationProvince !== anchor.destinationProvince) continue;
-          if (distanceKm(anchor.pickups[0], candidate.pickups[0]) > policy.aggregation.pickupRadiusKm) continue;
-          if (distanceKm(anchor.destination, candidate.destination) > policy.aggregation.destinationRadiusKm) continue;
-          group.push(candidate);
-          remaining.delete(candidate.orderId);
+
+        while (group.length < policy.aggregation.maxOrders) {
+          const ranked = [...remaining]
+            .map(orderId => {
+              const candidate = byId.get(orderId);
+              return candidate ? { candidate, score: routeFitScore(group, candidate) } : null;
+            })
+            .filter((entry): entry is { candidate: Cargo; score: number } =>
+              Boolean(entry && entry.score !== null),
+            )
+            .sort((left, right) => left.score - right.score ||
+              left.candidate.createdAt.getTime() - right.candidate.createdAt.getTime());
+          if (!ranked.length) break;
+          const selected = ranked[0].candidate;
+          group.push(selected);
+          remaining.delete(selected.orderId);
         }
-        if (group.length >= policy.aggregation.minOrders && await this.batchService.createBatch(group, policy)) created++;
+
+        if (group.length >= policy.aggregation.minOrders) {
+          const batchCreated = await this.batchService.createBatch(group, policy);
+          if (batchCreated) created++;
+          else {
+            // Keep the remaining orders available to seed a different compatible cluster.
+            for (const item of group.slice(1)) remaining.add(item.orderId);
+          }
+        } else {
+          // A lone anchor should not consume otherwise compatible orders in a later pass.
+          for (const item of group.slice(1)) remaining.add(item.orderId);
+        }
       }
       return { created };
     } catch (error) {

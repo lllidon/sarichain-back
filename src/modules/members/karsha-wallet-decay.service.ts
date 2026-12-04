@@ -73,7 +73,7 @@ export class KarshaWalletDecayService extends KarshaLedgerBaseService {
       const lotId = existing?._id ?? new Types.ObjectId();
       if (existing) {
         await this.lots.updateOne({ _id: existing._id }, { $inc: { originalAmount: difference, remainingAmount: difference },
-          $set: { updatedAt: now, status: 'active' } }, { session });
+          $set: { updatedAt: now, status: 'active', ...(member.currencyPreference === 'IRR' ? { decayExempt: true, nextDecayAt: null } : {}) } }, { session });
       } else {
         await this.lots.insertOne({ _id: lotId, memberId, source: 'legacy_migration',
           legacyMigrationKey: memberId.toString(), originalAmount: difference, remainingAmount: difference,

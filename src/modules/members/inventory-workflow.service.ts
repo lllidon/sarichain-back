@@ -20,6 +20,9 @@ export class InventoryWorkflowService {
   stageOrder(orderId: string, actor: Actor, correlationId: string) { return this.reservations.stageOrder(orderId, actor, correlationId); }
   releaseStagedOrder(orderId: string, reason: string, actor: Actor, correlationId: string) { return this.reservations.releaseStagedOrder(orderId, reason, actor, correlationId); }
   confirmAccountingPosting(orderId: string, externalDocumentId: string, actor: Actor, correlationId: string) { return this.accounting.confirmAccountingPosting(orderId, externalDocumentId, actor, correlationId); }
+  confirmBusinessAccountingPosting(orderId: string, businessId: string, coreMemberId: string, externalDocumentId: string, actor: Actor, correlationId: string) {
+    return this.accounting.confirmBusinessAccountingPosting(orderId, businessId, coreMemberId, externalDocumentId, actor, correlationId);
+  }
   getMovements(filters: InventoryMovementFilters) { return this.stock.getMovements(filters); }
   getOrderLogs(orderId: string) { return this.stock.getOrderLogs(orderId); }
 }

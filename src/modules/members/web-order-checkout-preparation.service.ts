@@ -98,6 +98,11 @@ export class WebOrderCheckoutPreparationService {
       const availableOffers = offers.get(productId) ?? [];
       const offer = offerId ? availableOffers.find(item => item.id === offerId) : availableOffers.find(item => item.stock >= 1);
       if (!offer) throw new BadRequestException('عرضهٔ فروشنده در دسترس نیست.');
+      if (offer.source === 'business_accounting' && (
+        offer.sourceCurrencyCode !== 'IRR' || !Number.isSafeInteger(Number(offer.sourcePriceMinor)) ||
+        Number(offer.sourcePriceMinor) <= 0 || !Number.isFinite(Number(offer.exchangeRateTomanPerKarsha)) ||
+        Number(offer.exchangeRateTomanPerKarsha) <= 0
+      )) throw new BadRequestException('قیمت ریالی یا نرخ تبدیل ثبت‌شده برای عرضه کسب‌وکار معتبر نیست.');
       const quoted = checkout?.find(line => line.productId === productId && line.offerId === offerId && line.unitId === (unitId ?? 'unit'));
       if (checkout && (!quoted || quoted.price !== Math.round(customerFacingPrice(offer.price) * 1_000_000) * unitsPerPack / 1_000_000)) {
         throw new ConflictException('قیمت عرضه تغییر کرده است. سبد خرید را دوباره بررسی کنید.');
@@ -130,6 +135,7 @@ export class WebOrderCheckoutPreparationService {
         producerPrice: offer.price, pickupLocation: offer.pickupLocation,
         businessId: offer.businessId, businessProductId: offer.businessProductId,
         producerPriceMinor: offer.sourcePriceMinor, producerCurrencyCode: offer.sourceCurrencyCode,
+        exchangeRateTomanPerKarsha: offer.exchangeRateTomanPerKarsha,
         commissionCategoryId: categoryId || undefined,
         commissionCategoryName: commission?.categoryName ?? undefined,
         commissionRateBps: commission?.rateBps ?? 0,

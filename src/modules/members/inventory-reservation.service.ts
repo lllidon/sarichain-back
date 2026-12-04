@@ -10,7 +10,7 @@ import { STAGING_WAREHOUSE_ID } from './inventory-workflow.constants';
 export class InventoryReservationService extends InventoryWorkflowBaseService {
   constructor(@InjectConnection() connection: Connection) { super(connection); }
 
-  async stageOrder(orderId: string, actor: Actor, correlationId: string) {
+  async stageOrder(orderId: string, actor: Actor, correlationId: string, businessScope?: { businessId: string; coreMemberId: string; offerIds: string[] }) {
     await this.ensureIndexes();
     try {
       return await runWithOptionalTransaction(this.connection, async session => {
@@ -19,10 +19,18 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
         if (!['pending', 'confirmed', 'awaiting_inventory', 'processing', 'ready_for_pickup', 'driver_assigned', 'in_transit'].includes(String(order.status))) {
           throw new ConflictException('وضعیت سفارش اجازه رزرو موجودی را نمی‌دهد.');
         }
-        const items = await this.db.collection<any>('orderItems').find({ orderId }, { session }).sort({ lineNumber: 1 }).toArray();
-        if (!items.length) throw new ConflictException('سفارش فاقد ردیف محصول است.');
+        const itemFilter: any = { orderId };
+        if (businessScope) {
+          if (!businessScope.offerIds.length) throw new NotFoundException('عرضه‌ای برای این کسب‌وکار پیدا نشد.');
+          itemFilter.sellerId = businessScope.coreMemberId;
+          itemFilter.$or = [{ businessId: businessScope.businessId }, { offerId: { $in: businessScope.offerIds } }];
+        }
+        const items = await this.db.collection<any>('orderItems').find(itemFilter, { session }).sort({ lineNumber: 1 }).toArray();
+        if (!items.length) throw new ConflictException('این سفارش ردیفی برای کسب‌وکار انتخاب‌شده ندارد.');
         const reservations = this.db.collection<any>('inventoryReservations');
-        const existing = await reservations.find({ orderId }, { session }).toArray();
+        const existingFilter: any = { orderId };
+        if (businessScope) existingFilter.offerId = { $in: businessScope.offerIds };
+        const existing = await reservations.find(existingFilter, { session }).toArray();
         const existingById = new Map(existing.map(row => [String(row._id), row]));
         if (existing.some(row => !['staged', 'posted'].includes(String(row.status)))) {
           throw new ConflictException('برای این سفارش رزرو یا انتقال نیمه‌تمام وجود دارد؛ ابتدا مغایرت‌یابی کنید.');
@@ -79,10 +87,15 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
           { $setOnInsert: { orderId, eventType: 'order.inventory.staged', status: 'pending', attempts: 0, createdAt: new Date(), schemaVersion: 1 } },
           { upsert: true, session },
         );
-        const finalRows = await reservations.find({ orderId }, { session }).toArray();
-        const allPosted = finalRows.length === items.length && finalRows.every(row => row.status === 'posted');
+        const [finalRows, allOrderItems] = await Promise.all([
+          reservations.find({ orderId }, { session }).toArray(),
+          this.db.collection<any>('orderItems').find({ orderId }, { session, projection: { _id: 1 } }).toArray(),
+        ]);
+        const allPosted = allOrderItems.length > 0 && finalRows.length === allOrderItems.length && finalRows.every(row => row.status === 'posted');
         const anyPosted = finalRows.some(row => row.status === 'posted');
-        const inventoryStatus = allPosted ? 'posted_to_accounting' : anyPosted ? 'partially_posted' : 'staged';
+        const inventoryStatus = allPosted ? 'posted_to_accounting'
+          : anyPosted ? 'partially_posted'
+            : finalRows.length < allOrderItems.length ? 'partially_staged' : 'staged';
         await this.db.collection<any>('orderMeta').updateOne({ _id: orderId },
           { $set: { 'inventory.status': inventoryStatus, 'inventory.source': 'seller_offers',
             'inventory.stagingWarehouseId': STAGING_WAREHOUSE_ID, updatedAt: new Date() } }, { session });

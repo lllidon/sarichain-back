@@ -129,7 +129,7 @@ export class OrderPersistenceQueryService extends OrderPersistenceBaseService {
       const first = chronological[0];
       const last = chronological[chronological.length - 1];
       const order = orderById.get(String(first.orderId || ''));
-      const failed = chronological.findLast(log => log.status === 'failed');
+      const failed = [...chronological].reverse().find(log => log.status === 'failed');
       return {
         orderNumber: order?.orderNumber ?? null,
         orderStatus: order?.status ?? null,

@@ -120,7 +120,9 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     const orderStatus = String(order.status ?? 'unknown');
     const terminal = ['creating', 'cancelled', 'canceled', 'returned', 'refunded', 'completed'].includes(orderStatus);
     const coreReasons: string[] = [];
-    if (!mappedLines.length) coreReasons.push('no_business_order_items');
+    if (!sellerLines.length) coreReasons.push('seller_line_missing');
+    else if (!candidateLines.length) coreReasons.push('business_offer_not_matched');
+    else if (!mappedLines.length) coreReasons.push('business_items_not_mappable');
     if (businessSyncStatus === 'synced') coreReasons.push('business_sync_already_completed');
     if (terminal) coreReasons.push('terminal_order_status');
     if (paymentStatus !== 'paid') coreReasons.push('payment_not_paid');

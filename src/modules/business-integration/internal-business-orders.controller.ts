@@ -180,7 +180,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
   @Get(':businessId/settlements/pending')
   async pendingSettlements(@Param('businessId') businessId: string, @Query('limit') limitText = '100') {
     await this.resolveBusiness(businessId);
-    const limit = /^\\d+$/.test(limitText) ? Math.min(100, Math.max(1, Number(limitText))) : 100;
+    const limit = /^\d+$/.test(limitText) ? Math.min(100, Math.max(1, Number(limitText))) : 100;
     const items = await this.db.collection<any>('businessMarketplaceSettlements')
       .find({ businessId, status: 'pending' })
       .sort({ deliveredAt: 1, _id: 1 }).limit(limit).toArray();
@@ -194,7 +194,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     @Body() input: { externalDocumentId?: string; walletTransactionId?: string },
   ) {
     await this.resolveBusiness(businessId);
-    if (!/^[a-f\\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
+    if (!/^[a-f\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
     const externalDocumentId = String(input?.externalDocumentId ?? '').trim();
     const walletTransactionId = String(input?.walletTransactionId ?? '').trim();
     if (!externalDocumentId || externalDocumentId.length > 120 || !walletTransactionId || walletTransactionId.length > 180) {
@@ -383,7 +383,7 @@ export class InternalBusinessOrdersController implements OnModuleInit {
     @Body() input: { status?: string },
   ) {
     const { coreMemberId } = await this.resolveBusiness(businessId);
-    if (!/^[a-f\\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
+    if (!/^[a-f\d]{64}$/i.test(orderId)) throw new BadRequestException('شناسه سفارش معتبر نیست.');
     const status = String(input?.status ?? '');
     if (!['accepted', 'preparing', 'ready'].includes(status)) {
       throw new BadRequestException('مرحله پردازش سفارش معتبر نیست.');

@@ -35,13 +35,6 @@ export class WebOrdersController {
     return this.orders.list(member._id, page, limit, status);
   }
 
-  @Get('diagnostics')
-  @Header('Cache-Control', 'private, no-store')
-  async diagnostics(@Headers('authorization') authorization: string | undefined) {
-    const member = await this.accounts.requireMember(authorization);
-    return this.orders.diagnostics(member._id);
-  }
-
   @Get(':orderId')
   @Header('Cache-Control', 'private, no-store')
   async detail(@Headers('authorization') authorization: string | undefined, @Param('orderId') orderId: string) {

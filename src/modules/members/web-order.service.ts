@@ -14,6 +14,7 @@ export class WebOrderService {
   ) {}
 
   list(memberId: Types.ObjectId, page: number, limit: number, status?: string) { return this.queries.list(memberId, page, limit, status); }
+  diagnostics(memberId: Types.ObjectId) { return this.queries.diagnostics(memberId); }
   detail(memberId: Types.ObjectId, orderId: string) { return this.queries.detail(memberId, orderId); }
   confirmFarmPickup(member: any, orderId: string) { return this.pickup.confirmFarmPickup(member, orderId); }
   create(member: any, visitorId: string | undefined, sessionId: string | undefined, input: WebOrderDto) {

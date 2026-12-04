@@ -100,6 +100,27 @@ export class LogisticsDriverOffersService {
       this.shipments.find({ status: 'assigned', assignedDriverId: driverId }).sort({ acceptedAt: -1 }).limit(50).toArray(),
     ]);
 
+    // Enrich shipment summaries with safe route labels and order numbers for the driver UI.
+    const shipmentOrderIds = [...new Set(
+      [...shipments, ...assignedShipments].flatMap(shipment => shipment.orderIds ?? []).map(String),
+    )];
+    const shipmentOrderRows = shipmentOrderIds.length
+      ? await this.orders.find({ _id: { $in: shipmentOrderIds } }, {
+          projection: { _id: 1, orderNumber: 1 },
+        }).toArray()
+      : [];
+    const shipmentOrderNumbers = new Map(
+      shipmentOrderRows.map(order => [String(order._id), String(order.orderNumber ?? order._id)]),
+    );
+    const publicPoints = (points: any[]) => (Array.isArray(points) ? points : []).map(point => ({
+      label: String(point?.label ?? point?.title ?? ''),
+      city: String(point?.city ?? ''),
+      province: String(point?.province ?? ''),
+    }));
+    const shipmentOrderLabels = (shipment: any) => (shipment.orderIds ?? []).map((id: string) =>
+      shipmentOrderNumbers.get(String(id)) ?? String(id).slice(-8),
+    );
+
     // Query payment eligibility only for the current page of ready orders.
     const readyOrderIds = orders.map(order => String(order._id));
     const eligibleMetadata = readyOrderIds.length
@@ -206,6 +227,9 @@ export class LogisticsDriverOffersService {
         totalWeightKg: shipment.totalWeightKg, totalVolumeM3: shipment.totalVolumeM3,
         totalBillableWeightKg: shipment.totalBillableWeightKg,
         pickupCount: (shipment.pickups ?? []).length, destinationCount: (shipment.destinations ?? []).length,
+        pickups: publicPoints(shipment.pickups),
+        destinations: publicPoints(shipment.destinations),
+        orderNumbers: shipmentOrderLabels(shipment),
         customerFreightTotalKar: shipment.financials.customerFreightTotalKar,
         driverPayoutTotalKar: shipment.financials.driverPayoutTotalKar,
         vehicleType: match.vehicleType, expiresAt: shipment.expiresAt,
@@ -216,6 +240,9 @@ export class LogisticsDriverOffersService {
       totalWeightKg: shipment.totalWeightKg, totalVolumeM3: shipment.totalVolumeM3,
       totalBillableWeightKg: shipment.totalBillableWeightKg,
       pickupCount: (shipment.pickups ?? []).length, destinationCount: (shipment.destinations ?? []).length,
+      pickups: publicPoints(shipment.pickups),
+      destinations: publicPoints(shipment.destinations),
+      orderNumbers: shipmentOrderLabels(shipment),
       customerFreightTotalKar: shipment.financials?.customerFreightTotalKar ?? 0,
       driverPayoutTotalKar: shipment.financials?.driverPayoutTotalKar ?? 0,
       vehicleType: shipment.vehicleType, loadingDate: shipment.loadingDate,

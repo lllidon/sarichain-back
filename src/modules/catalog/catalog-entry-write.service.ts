@@ -13,6 +13,7 @@ import { CatalogWriteDto } from './catalog-write.dto';
 import { CatalogWriteCoordinator } from './catalog-write-coordinator.service';
 import { commonKeys, specificKeys, idOf } from './catalog-write.constants';
 import { Tag } from './tag.schema';
+import { CATALOG_SALE_UNITS } from './catalog-sale-units';
 
 @Injectable()
 export class CatalogEntryWriteService {
@@ -98,9 +99,11 @@ export class CatalogEntryWriteService {
     if (input.saleUnits?.some(unit => unit?.code === 'unit' || !unit?.name?.trim())) {
       throw new BadRequestException('نام و کد معتبر برای واحد فرعی وارد کنید.');
     }
+    const baseSaleUnit = input.saleUnitCode ? CATALOG_SALE_UNITS.find(unit => unit.code === input.saleUnitCode) : undefined;
+    if (input.saleUnitCode && !baseSaleUnit) throw new BadRequestException('واحد اصلی انتخاب‌شده در فهرست واحدهای استاندارد وجود ندارد.');
     const commerceFields = {
       ...(input.price !== undefined && { price: input.price }),
-      ...(input.saleUnit !== undefined && { saleUnit: input.saleUnit.trim() }),
+      ...(input.saleUnit !== undefined && { saleUnit: baseSaleUnit?.name ?? input.saleUnit.trim() }),
       ...(input.saleUnitCode !== undefined && { saleUnitCode: input.saleUnitCode.trim().toLowerCase() }),
       ...(input.saleUnits !== undefined && { saleUnits: input.saleUnits }),
       ...(input.gallery !== undefined && { gallery: input.gallery }),

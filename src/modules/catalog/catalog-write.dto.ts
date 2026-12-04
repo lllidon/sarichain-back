@@ -71,6 +71,7 @@ export class CatalogWriteDto {
   @IsOptional() @ValidateNested() @Type(() => MoneyDto) basePrice?: MoneyDto;
   @ApiPropertyOptional() @IsOptional() @IsInt() priceAdjustment?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) saleUnit?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(/^[a-z0-9][a-z0-9-]{0,29}$/) saleUnitCode?: string;
   @ApiPropertyOptional({ type: [SaleUnitDto] })
   @IsOptional() @IsArray() @ArrayMaxSize(6) @ArrayUnique((item: SaleUnitDto) => item?.code)
   @ValidateNested({ each: true }) @Type(() => SaleUnitDto) saleUnits?: SaleUnitDto[];

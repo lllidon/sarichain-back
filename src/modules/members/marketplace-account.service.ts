@@ -156,6 +156,8 @@ export class MarketplaceAccounts {
 
   private async currencyPreferenceSnapshot(memberId: Types.ObjectId) {
     const db = this.connection.db!;
+    await db.collection<any>('members').updateOne({ _id: memberId, currencyChangeLock: true, currencyChangeLockAt: { $lt: new Date(Date.now() - 120_000) } },
+      { $unset: { currencyChangeLock: '', currencyChangeLockAt: '' } });
     const member = await db.collection<any>('members').findOne({ _id: memberId });
     if (!member) throw new NotFoundException('مشتری پیدا نشد.');
     const [wallet, lotRows, activeRate] = await Promise.all([
@@ -190,10 +192,12 @@ export class MarketplaceAccounts {
     const db = this.connection.db!;
     const members = db.collection<any>('members');
     const current = member.currencyPreference || 'KARSA';
+    await members.updateOne({ _id: memberId, currencyChangeLock: true, currencyChangeLockAt: { $lt: new Date(Date.now() - 120_000) } },
+      { $unset: { currencyChangeLock: '', currencyChangeLockAt: '' } });
     if (current === target) return { ...(await this.currencyPreferenceSnapshot(memberId)), changed: false };
     const locked = await members.updateOne(
       { _id: memberId, currencyChangeLock: { $ne: true }, karshaBalance: { $in: [0, null] } },
-      { $set: { currencyChangeLock: true, updatedAt: new Date() } },
+      { $set: { currencyChangeLock: true, currencyChangeLockAt: new Date(), updatedAt: new Date() } },
     );
     if (!locked.modifiedCount) throw new ConflictException('برای تغییر واحد حساب، موجودی کیف پول باید صفر باشد و عملیات مالی هم‌زمانی در جریان نباشد.');
     try {
@@ -222,11 +226,11 @@ export class MarketplaceAccounts {
       await db.collection<any>('audit_logs').insertOne({ eventId: randomUUID(), eventName: 'currency_preference_changed',
         actorType: 'marketplace_member', actorId: memberId.toString(), occurredAt: now, createdAt: now,
         metadata: { fromCurrency: current, toCurrency: target, balanceKarsa: 0, reservedKarsa, activeLotBalanceKarsa, rateTomanPerKarsha, rateVersionId: activeRate?._id ?? null } }).catch(() => undefined);
-      const unlocked = await members.updateOne({ _id: memberId, currencyChangeLock: true }, { $unset: { currencyChangeLock: '' }, $set: { updatedAt: new Date() } });
+      const unlocked = await members.updateOne({ _id: memberId, currencyChangeLock: true }, { $unset: { currencyChangeLock: '', currencyChangeLockAt: '' }, $set: { updatedAt: new Date() } });
       if (!unlocked.modifiedCount) throw new ConflictException('تغییر واحد حساب ثبت شد اما قفل کیف پول آزاد نشد؛ پشتیبانی باید وضعیت را بررسی کند.');
       return { ...(await this.currencyPreferenceSnapshot(memberId)), changed: true, changedAt: now };
     } catch (error) {
-      await members.updateOne({ _id: memberId, currencyChangeLock: true }, { $set: { currencyPreference: current, updatedAt: new Date() }, $unset: { currencyChangeLock: '' } }).catch(() => undefined);
+      await members.updateOne({ _id: memberId, currencyChangeLock: true }, { $set: { currencyPreference: current, updatedAt: new Date() }, $unset: { currencyChangeLock: '', currencyChangeLockAt: '' } }).catch(() => undefined);
       throw error;
     }
   }

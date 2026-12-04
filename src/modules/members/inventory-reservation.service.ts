@@ -50,7 +50,9 @@ export class InventoryReservationService extends InventoryWorkflowBaseService {
           if (prior?.status === 'staged' || prior?.status === 'posted') continue;
 
           const quantity = Number(item.baseQuantity ?? item.quantity);
-          if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Types.ObjectId.isValid(String(item.offerId)) || !Types.ObjectId.isValid(String(item.sellerId))) {
+          if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000_000 ||
+              Math.abs(quantity * 1_000_000 - Math.round(quantity * 1_000_000)) > 0.000001 ||
+              !Types.ObjectId.isValid(String(item.offerId)) || !Types.ObjectId.isValid(String(item.sellerId))) {
             throw new BadRequestException('اطلاعات پیشنهاد فروشنده یا تعداد سفارش معتبر نیست.');
           }
           const offerId = new Types.ObjectId(String(item.offerId));

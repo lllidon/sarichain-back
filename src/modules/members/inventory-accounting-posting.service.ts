@@ -171,8 +171,13 @@ export class InventoryAccountingPostingService extends InventoryWorkflowBaseServ
           );
         }
 
-        const allReservations = await reservationCollection.find({ orderId }, { session }).toArray();
-        const allPosted = allReservations.length > 0 && allReservations.every(row => row.status === 'posted');
+        const [allReservations, allOrderItems] = await Promise.all([
+          reservationCollection.find({ orderId }, { session }).toArray(),
+          this.db.collection<any>('orderItems').find({ orderId }, { session, projection: { _id: 1 } }).toArray(),
+        ]);
+        const allPosted = allOrderItems.length > 0 &&
+          allReservations.length === allOrderItems.length &&
+          allReservations.every(row => row.status === 'posted');
         const now = new Date();
         const businessDocumentsPath = 'accounting.businessDocuments.' + businessId;
         await metaCollection.updateOne(

@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Get, Header, Headers, NotFoundException, Param, Post, Query, Req, UseGuards,
+  BadRequestException, Body, Controller, Get, Header, Headers, NotFoundException, Param, Patch, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AccessTokenGuard } from '../auth/access-token.guard';
@@ -12,6 +12,8 @@ import { CreateFinancialWithdrawalDto } from './dto/create-financial-withdrawal.
 import { ReviewFinancialRequestDto } from './dto/review-financial-request.dto';
 import { SettleFinancialWithdrawalDto } from './dto/settle-financial-withdrawal.dto';
 import { ProposeKarshaRateDto } from './dto/propose-karsha-rate.dto';
+import { UpdateCategoryCommissionDto } from './dto/update-category-commission.dto';
+import { CategoryCommissionService } from './category-commission.service';
 
 @ApiTags('financial-core')
 @Controller('web/karsha')
@@ -89,7 +91,11 @@ export class WebFinancialController {
 @UseGuards(AccessTokenGuard)
 @Controller('admin/financial')
 export class AdminFinancialController {
-  constructor(private readonly financial: FinancialCoreService, private readonly accounts: MarketplaceAccounts) {}
+  constructor(
+    private readonly financial: FinancialCoreService,
+    private readonly accounts: MarketplaceAccounts,
+    private readonly commissions: CategoryCommissionService,
+  ) {}
 
   private authorize(request: AccessRequest) {
     if (!['management', 'admin'].includes(request.access.role)) {
@@ -107,6 +113,22 @@ export class AdminFinancialController {
   dashboard(@Req() request: AccessRequest) {
     this.authorize(request);
     return this.financial.adminDashboard();
+  }
+
+  @Get('category-commissions')
+  categoryCommissions(@Req() request: AccessRequest) {
+    this.authorize(request);
+    return this.commissions.list();
+  }
+
+  @Patch('category-commissions/:categoryId')
+  updateCategoryCommission(
+    @Req() request: AccessRequest,
+    @Param('categoryId') categoryId: string,
+    @Body() body: UpdateCategoryCommissionDto,
+  ) {
+    this.authorize(request);
+    return this.commissions.update(categoryId, body.ratePercent, request.userId);
   }
 
   @Get('ledger')

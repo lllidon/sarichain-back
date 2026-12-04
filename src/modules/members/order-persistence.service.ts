@@ -19,6 +19,7 @@ export class OrderPersistenceService extends OrderPersistenceBaseService {
   create(input: OrderCreateInput) { return this.creator.create(input); }
   list(memberId: Types.ObjectId, page: number, limit: number, status?: string) { return this.queries.list(memberId, page, limit, status); }
   getOrder(memberId: Types.ObjectId, orderId: string) { return this.queries.getOrder(memberId, orderId); }
+  diagnostics(memberId: Types.ObjectId) { return this.queries.diagnostics(memberId); }
 
   ensureIndexes() { return super.ensureIndexes(); }
   recordWorkflowLog(input: Parameters<OrderPersistenceBaseService['recordWorkflowLog']>[0]) { return super.recordWorkflowLog(input); }

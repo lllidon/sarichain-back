@@ -82,6 +82,8 @@ export interface Cargo {
   weightKg: number;
   volumeM3: number;
   billableWeightKg: number;
+  weightEstimated?: boolean;
+  volumeEstimated?: boolean;
   refrigerated: boolean;
   fragile: boolean;
   temperatureBand: string;

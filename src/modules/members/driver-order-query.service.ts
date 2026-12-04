@@ -83,6 +83,10 @@ export class DriverOrderQueryService extends DriverOrderBaseService {
       return {
         _id: String(order._id), kind: 'marketplace_order', orderNumber: order.orderNumber,
         status: order.status, createdAt: order.createdAt, updatedAt: order.updatedAt,
+        logistics: {
+          mode: order.logistics?.mode === 'consolidated' ? 'consolidated' : 'single',
+          shipmentId: order.logistics?.shipmentId ? String(order.logistics.shipmentId) : '',
+        },
         customer: { fullName: customer?.organization || customer?.fullName || 'مشتری ساری‌چین',
           phone: customer?.phone || order.customer?.phone || '' },
         items: orderLines.map(line => ({

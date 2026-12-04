@@ -115,7 +115,7 @@ export class OrderPersistenceQueryService extends OrderPersistenceBaseService {
       groups.set(key, group);
     }
     const orderIds = [...new Set(logs.map(log => String(log.orderId || ''))
-      .filter(id => /^[a-f\\d]{64}$/i.test(id)))];
+      .filter(id => /^[a-f\d]{64}$/i.test(id)))];
     const persistedOrders = orderIds.length
       ? await this.db.collection<any>('orders').find(
           { _id: { $in: orderIds }, memberId },

@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { MarketplaceAccounts } from './marketplace-account.service';
 import { MarketplaceLoginDto, MarketplaceProfileDto } from './marketplace.dto';
+import { UpdateCurrencyPreferenceDto } from './dto/update-currency-preference.dto';
 
 @ApiTags('marketplace')
 @Controller(['marketplace', 'web'])
@@ -25,5 +26,19 @@ export class MarketplaceAccountController {
   @Header('Cache-Control', 'private, no-store')
   update(@Headers('authorization') authorization: string | undefined, @Body() input: MarketplaceProfileDto) {
     return this.accounts.update(authorization, input);
+  }
+
+  @Get('currency-preference')
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  currencyPreference(@Headers('authorization') authorization?: string) {
+    return this.accounts.currencyPreference(authorization);
+  }
+
+  @Post('currency-preference')
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  changeCurrencyPreference(@Headers('authorization') authorization: string | undefined, @Body() input: UpdateCurrencyPreferenceDto) {
+    return this.accounts.changeCurrencyPreference(authorization, input.currencyPreference);
   }
 }

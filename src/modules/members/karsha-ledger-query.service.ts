@@ -20,14 +20,20 @@ export class KarshaLedgerQueryService extends KarshaLedgerBaseService {
     await this.decayService.ensureLegacyLot(id);
     await this.decayService.applyDueForMember(id);
     const [member, policy, lots, transactions] = await Promise.all([
-      this.members.findOne({ _id: id }, { projection: { karshaBalance: 1, onboardingKarshaAwardedAt: 1 } }),
+      this.members.findOne({ _id: id }, { projection: { karshaBalance: 1, currencyPreference: 1, onboardingKarshaAwardedAt: 1 } }),
       this.policyService.readPolicy(),
       this.lots.find({ memberId: id, remainingAmount: { $gt: 0 } }).sort({ createdAt: 1 }).toArray(),
       this.ledger.find({ memberId: id }).sort({ createdAt: -1, _id: -1 }).limit(20).toArray(),
     ]);
-    return { balance: Number(member?.karshaBalance ?? 0), rateTomanPerKarsha: policy.rateTomanPerKarsha ?? null,
-      equivalentToman: policy.rateTomanPerKarsha == null ? null : roundKarsha(Number(member?.karshaBalance ?? 0) * policy.rateTomanPerKarsha),
-      annualDecayRate: ANNUAL_DECAY_RATE, monthlyDecayRate: monthlyRate, nextDecayAt: lots.length ? lots.reduce((min, lot) =>
+    const decayLots = lots.filter(lot => lot.nextDecayAt);
+    const balance = Number(member?.karshaBalance ?? 0);
+    const rateTomanPerKarsha = policy.rateTomanPerKarsha ?? null;
+    const currencyPreference = member?.currencyPreference || 'KARSA';
+    return { balance, currencyPreference, rateTomanPerKarsha,
+      equivalentToman: rateTomanPerKarsha == null ? null : roundKarsha(balance * rateTomanPerKarsha),
+      equivalentRial: rateTomanPerKarsha == null ? null : Math.ceil(balance * rateTomanPerKarsha * 10),
+      annualDecayRate: currencyPreference === 'IRR' ? 0 : ANNUAL_DECAY_RATE,
+      monthlyDecayRate: currencyPreference === 'IRR' ? 0 : monthlyRate, nextDecayAt: decayLots.length ? decayLots.reduce((min, lot) =>
         !min || new Date(lot.nextDecayAt) < new Date(min) ? lot.nextDecayAt : min, null as Date | null) : null,
       lots: lots.map(lot => ({ id: lot._id, source: lot.source, originalAmount: lot.originalAmount,
         remainingAmount: lot.remainingAmount, createdAt: lot.createdAt, nextDecayAt: lot.nextDecayAt })),

@@ -234,6 +234,7 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       ...(row.offer.source && { source: row.offer.source }),
       ...(Number.isSafeInteger(Number(row.offer.sourcePriceMinor)) && { sourcePriceMinor: Number(row.offer.sourcePriceMinor) }),
       ...(row.offer.sourceCurrencyCode && { sourceCurrencyCode: String(row.offer.sourceCurrencyCode).toUpperCase() }),
+      ...(isRialAccountingOffer && Number.isFinite(rateTomanPerKarsha) && rateTomanPerKarsha > 0 && { exchangeRateTomanPerKarsha: rateTomanPerKarsha }),
       price: liveKarshaPrice, stock: Math.max(0, row.offer.stock - (row.offer.reservedStock ?? 0)),
       totalStock: row.offer.stock, reservedStock: row.offer.reservedStock ?? 0,
       unit: row.offer.unit, harvestDate: row.offer.harvestDate,
@@ -257,6 +258,7 @@ interface PublicOffer {
   source?: string;
   sourcePriceMinor?: number;
   sourceCurrencyCode?: string;
+  exchangeRateTomanPerKarsha?: number;
   price: number;
   stock: number;
   totalStock: number;

@@ -7,11 +7,12 @@ import { ProductsModule } from '../products/products.module';
 import { BusinessesModule } from '../businesses/businesses.module';
 import { InternalBusinessCatalogController } from './internal-business-catalog.controller';
 import { InternalBusinessTenantsController } from './internal-business-tenants.controller';
+import { InternalBusinessOrdersController } from './internal-business-orders.controller';
 import { InternalServiceGuard } from './internal-service.guard';
 
 @Module({
   imports: [MembersModule, BusinessesModule, CatalogModule, ProductsModule, CategoriesModule, BrandsModule],
-  controllers: [InternalBusinessTenantsController, InternalBusinessCatalogController],
+  controllers: [InternalBusinessTenantsController, InternalBusinessCatalogController, InternalBusinessOrdersController],
   providers: [InternalServiceGuard],
 })
 export class BusinessIntegrationModule {}

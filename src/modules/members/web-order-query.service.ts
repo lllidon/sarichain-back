@@ -10,10 +10,6 @@ export class WebOrderQueryService {
     return this.orderPersistence.list(memberId, page, limit, status);
   }
 
-  diagnostics(memberId: Types.ObjectId) {
-    return this.orderPersistence.diagnostics(memberId);
-  }
-
   async detail(memberId: Types.ObjectId, orderId: string) {
     const order = await this.orderPersistence.getOrder(memberId, orderId);
     if (!order) throw new NotFoundException('سفارش پیدا نشد.');

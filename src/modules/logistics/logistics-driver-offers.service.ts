@@ -224,6 +224,7 @@ export class LogisticsDriverOffersService {
           orderId: cargo.orderId,
           orderNumber: cargo.orderNumber,
           ...cargoSummary(cargo),
+          customerFreightKar: cargo.deliveryFeeKar,
           vehicleType: vehicle.vehicleType,
           vehicleRecommendation: vehicleRecommendation(vehicle, cargo.billableWeightKg, cargo.volumeM3),
           consolidationStatus: 'waiting_for_aggregation',
@@ -284,7 +285,14 @@ export class LogisticsDriverOffersService {
       orderNumbers: shipmentOrderLabels(shipment),
       customerFreightTotalKar: shipment.financials?.customerFreightTotalKar ?? 0,
       driverPayoutTotalKar: shipment.financials?.driverPayoutTotalKar ?? 0,
-      vehicleType: shipment.vehicleType, loadingDate: shipment.loadingDate,
+      vehicleType: shipment.vehicleType,
+      vehicleRecommendation: shipment.vehicleCapacityKg && shipment.vehicleCapacityM3 ? vehicleRecommendation({
+        vehicleType: shipment.vehicleType,
+        model: shipment.vehicleModel ?? shipment.vehicleType,
+        capacityKg: Number(shipment.vehicleCapacityKg),
+        capacityM3: Number(shipment.vehicleCapacityM3),
+      }, Number(shipment.totalBillableWeightKg), Number(shipment.totalVolumeM3)) : null,
+      loadingDate: shipment.loadingDate,
       loadingSlot: shipment.loadingSlot, orderIds: shipment.orderIds ?? [],
       acceptedAt: shipment.acceptedAt, status: shipment.status,
     }));

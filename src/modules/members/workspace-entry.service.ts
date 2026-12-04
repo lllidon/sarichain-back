@@ -31,9 +31,15 @@ export class WorkspaceEntryService extends WebWorkspaceBaseService {
 
   async locationOptions(member: any) {
     const rows = await this.entries.find({ section: Section.Orchards, memberId: member._id }, {
-      projection: { title: 1, 'location.city': 1 },
+      projection: { title: 1, 'location.city': 1, 'location.latitude': 1, 'location.longitude': 1 },
     }).sort({ title: 1, _id: 1 }).toArray();
-    return rows.map(row => ({ id: row._id, title: row.title, city: row.location?.city }));
+    return rows.filter(row => {
+      const latitude = row.location?.latitude;
+      const longitude = row.location?.longitude;
+      return latitude !== null && latitude !== undefined && longitude !== null && longitude !== undefined &&
+        Number.isFinite(Number(latitude)) && Math.abs(Number(latitude)) <= 90 &&
+        Number.isFinite(Number(longitude)) && Math.abs(Number(longitude)) <= 180;
+    }).map(row => ({ id: row._id, title: row.title, city: row.location?.city }));
   }
 
   async createLocation(member: any, input: LocationEntryDto, file?: { buffer: Buffer }) {

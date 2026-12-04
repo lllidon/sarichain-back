@@ -25,6 +25,13 @@ function missingPickupLocationException(
   } else if (diagnostics?.resolvedSource === 'legacy_orchard' && !diagnostics?.resolvedValid) {
     reason = 'LEGACY_PICKUP_COORDINATES_INVALID';
   }
+  const reasonMessage: Record<string, string> = {
+    BUSINESS_WAREHOUSE_COORDINATES_INVALID: 'مختصات ذخیره‌شده انبار کسب‌وکار وجود دارد، اما معتبر نیست.',
+    LEGACY_PICKUP_LOCATION_NOT_FOUND: 'شناسه موقعیت قدیمی عرضه ثبت شده، اما رکورد آن در محل‌های تولیدکننده پیدا نشد.',
+    PICKUP_LOCATION_NOT_CONFIGURED: 'برای این عرضه هیچ موقعیت بارگیری ذخیره نشده است.',
+    LEGACY_PICKUP_COORDINATES_INVALID: 'رکورد موقعیت قدیمی پیدا شده، اما مختصات آن معتبر نیست.',
+    PICKUP_COORDINATES_INVALID: 'موقعیت نهایی بارگیری وجود دارد، اما مختصات آن معتبر نیست.',
+  };
 
   return new BadRequestException({
     message,
@@ -63,6 +70,7 @@ function missingPickupLocationException(
       },
       pickupLocation: {
         reason,
+        reasonMessage: reasonMessage[reason] ?? 'موقعیت بارگیری معتبر نیست.',
         resolved: location ? {
           id: location.id ?? null,
           title: location.title ?? null,

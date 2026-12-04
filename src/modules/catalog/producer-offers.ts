@@ -156,11 +156,12 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
       Number.isFinite(Number(storedPickup.latitude)) && Math.abs(Number(storedPickup.latitude)) <= 90 &&
       Number.isFinite(Number(storedPickup.longitude)) && Math.abs(Number(storedPickup.longitude)) <= 180);
     const legacyOwnedBySeller = Boolean(legacyLocation && String(legacyLocation.memberId) === String(row.memberId));
-    const legacyPickupValid = Boolean(legacyOwnedBySeller &&
-      legacyLocation.location?.latitude !== null && legacyLocation.location?.latitude !== undefined &&
-      legacyLocation.location?.longitude !== null && legacyLocation.location?.longitude !== undefined &&
-      Number.isFinite(Number(legacyLocation.location.latitude)) && Math.abs(Number(legacyLocation.location.latitude)) <= 90 &&
-      Number.isFinite(Number(legacyLocation.location.longitude)) && Math.abs(Number(legacyLocation.location.longitude)) <= 180);
+    const legacyPickup = legacyLocation?.location;
+    const legacyPickupValid = Boolean(legacyOwnedBySeller && legacyPickup &&
+      legacyPickup.latitude !== null && legacyPickup.latitude !== undefined &&
+      legacyPickup.longitude !== null && legacyPickup.longitude !== undefined &&
+      Number.isFinite(Number(legacyPickup.latitude)) && Math.abs(Number(legacyPickup.latitude)) <= 90 &&
+      Number.isFinite(Number(legacyPickup.longitude)) && Math.abs(Number(legacyPickup.longitude)) <= 180);
     const producerOrchard = !row.offer.locationId && !businessId && !row.offer.source
       ? singleProducerOrchards.get(String(row.memberId))
       : undefined;

@@ -5,7 +5,7 @@ export const commonKeys = ['name', 'slug', 'imageUrl', 'thumbnailUrl', 'shortDes
 export const specificKeys: Record<CatalogCollection, string[]> = {
   [CatalogCollection.Brands]: [],
   [CatalogCollection.Categories]: ['parentId'],
-  [CatalogCollection.Products]: ['sku', 'itemId', 'categoryId', 'brandId', 'kind', 'masterId', 'basePrice', 'price', 'saleUnit', 'saleUnits', 'gallery', 'maxOrderQuantity', 'priceAdjustment', 'physical', 'options'],
+  [CatalogCollection.Products]: ['sku', 'itemId', 'categoryId', 'brandId', 'kind', 'masterId', 'basePrice', 'price', 'saleUnit', 'saleUnitCode', 'saleUnits', 'gallery', 'maxOrderQuantity', 'priceAdjustment', 'physical', 'options'],
 };
 
 export const idOf = (id: string) => new Types.ObjectId(id);

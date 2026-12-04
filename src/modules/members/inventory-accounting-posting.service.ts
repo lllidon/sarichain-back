@@ -4,6 +4,7 @@ import { ClientSession, Connection, Types } from 'mongoose';
 import { runWithOptionalTransaction } from '../../database/transactions';
 import { InventoryWorkflowBaseService } from './inventory-workflow.base';
 import { Actor } from './inventory-workflow.types';
+import { STAGING_WAREHOUSE_ID } from './inventory-workflow.constants';
 
 @Injectable()
 export class InventoryAccountingPostingService extends InventoryWorkflowBaseService {
@@ -20,8 +21,12 @@ export class InventoryAccountingPostingService extends InventoryWorkflowBaseServ
         if (!order) throw new NotFoundException('سفارش پیدا نشد.');
         const meta = await this.db.collection<any>('orderMeta').findOne({ _id: orderId }, { session });
         if (meta?.accounting?.syncStatus === 'synced') {
-          if (meta.accounting.externalDocumentId !== externalDocumentId) throw new ConflictException('این سفارش قبلاً با سند حسابداری دیگری ثبت شده است.');
-          result = { orderId, status: 'posted', idempotent: true };
+          if (meta.accounting.externalDocumentId && meta.accounting.externalDocumentId !== externalDocumentId &&
+              !meta.accounting.businessDocuments) {
+            throw new ConflictException('این سفارش قبلاً با سند حسابداری دیگری ثبت شده است.');
+          }
+          result = { orderId, status: 'posted', idempotent: true,
+            ...(meta.accounting.businessDocuments && { businessDocuments: meta.accounting.businessDocuments }) };
           return result;
         }
         const reservations = await this.db.collection<any>('inventoryReservations').find({ orderId, status: 'staged' }, { session }).toArray();
@@ -35,7 +40,7 @@ export class InventoryAccountingPostingService extends InventoryWorkflowBaseServ
             { $inc: { 'offer.stock': -row.quantity, 'offer.reservedStock': -row.quantity }, $set: { updatedAt: new Date() } }, { session },
           );
           if (!source.modifiedCount) throw new ConflictException('موجودی پیشنهاد فروشنده با رزرو ثبت‌شده مغایرت دارد.');
-          const stagingId = row.stagingWarehouseId + ':' + row.productId;
+          const stagingId = String(row.stagingWarehouseId || STAGING_WAREHOUSE_ID) + ':' + row.productId;
           const staged = await this.db.collection<any>('stagingWarehouseBalances').updateOne(
             { _id: stagingId, quantity: { $gte: row.quantity }, pendingAccounting: { $gte: row.quantity } },
             { $inc: { quantity: -row.quantity, pendingAccounting: -row.quantity }, $set: { updatedAt: new Date() } }, { session },
@@ -141,7 +146,7 @@ export class InventoryAccountingPostingService extends InventoryWorkflowBaseServ
             { session },
           );
           if (!source.modifiedCount) throw new ConflictException('موجودی پیشنهاد فروشنده با رزرو ثبت‌شده مغایرت دارد.');
-          const stagingWarehouseId = String(row.stagingWarehouseId || 'MARKETPLACE_STAGING');
+          const stagingWarehouseId = String(row.stagingWarehouseId || STAGING_WAREHOUSE_ID);
           const staging = await this.db.collection<any>('stagingWarehouseBalances').updateOne(
             { _id: stagingWarehouseId + ':' + row.productId, quantity: { $gte: row.quantity }, pendingAccounting: { $gte: row.quantity } },
             { $inc: { quantity: -row.quantity, pendingAccounting: -row.quantity }, $set: { updatedAt: new Date() } },

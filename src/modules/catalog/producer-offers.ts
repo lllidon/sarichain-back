@@ -42,6 +42,10 @@ interface OfferEntry {
     source?: string;
     sourcePriceMinor?: number;
     sourceCurrencyCode?: string;
+    pickupLocation?: {
+      id?: string; title?: string; details?: string; address?: string; city?: string; province?: string;
+      latitude?: number; longitude?: number;
+    } | null;
   };
 }
 
@@ -117,19 +121,36 @@ export async function producerOffers(db: NonNullable<Connection['db']>, productI
     const liveKarshaPrice = isRialAccountingOffer && Number.isFinite(rateTomanPerKarsha) && rateTomanPerKarsha > 0
       ? (Number(row.offer.sourcePriceMinor) / 10) / rateTomanPerKarsha
       : row.offer.price;
+    const storedPickup = row.offer.pickupLocation;
+    const legacyLocation = row.offer.locationId ? locations.get(String(row.offer.locationId)) : undefined;
+    const pickupLocation = storedPickup &&
+      Number.isFinite(Number(storedPickup.latitude)) && Math.abs(Number(storedPickup.latitude)) <= 90 &&
+      Number.isFinite(Number(storedPickup.longitude)) && Math.abs(Number(storedPickup.longitude)) <= 180
+      ? {
+          id: String(storedPickup.id ?? row.offer.businessProductId ?? row._id),
+          title: storedPickup.title || businesses.get(businessId) || producer.organization || producer.fullName,
+          ...(storedPickup.details || storedPickup.address
+            ? { details: storedPickup.details || storedPickup.address } : {}),
+          latitude: Number(storedPickup.latitude),
+          longitude: Number(storedPickup.longitude),
+          city: storedPickup.city || producer.city,
+          province: storedPickup.province || producer.province,
+        }
+      : legacyLocation ? {
+          id: String(legacyLocation._id),
+          title: legacyLocation.title,
+          details: legacyLocation.details,
+          latitude: legacyLocation.location?.latitude,
+          longitude: legacyLocation.location?.longitude,
+          city: producer.city,
+          province: producer.province,
+        } : undefined;
     offers.push({
       id: String(row._id), sellerId: String(row.memberId), name: businesses.get(businessId) || producer.organization || producer.fullName, city: producer.city,
       price: liveKarshaPrice, stock: Math.max(0, row.offer.stock - (row.offer.reservedStock ?? 0)),
       totalStock: row.offer.stock, reservedStock: row.offer.reservedStock ?? 0,
       unit: row.offer.unit, harvestDate: row.offer.harvestDate,
-      ...(row.offer.locationId && locations.has(String(row.offer.locationId)) && {
-        pickupLocation: (() => {
-          const location = locations.get(String(row.offer.locationId))!;
-          return { id: String(location._id), title: location.title, details: location.details,
-            latitude: location.location?.latitude, longitude: location.location?.longitude,
-            city: producer.city, province: producer.province };
-        })(),
-      }),
+      ...(pickupLocation && { pickupLocation }),
     });
     grouped.set(productId, offers);
   }

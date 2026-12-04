@@ -6,6 +6,77 @@ import { dateFormatter, deliveryMethods, deliverySlots, policies } from './web-d
 import { BasketDeliveryQuote, BasketShippingLine, DeliveryPoint, LegacyDeliveryOption } from './web-delivery.types';
 import { dayAt, roundKar, stop } from './web-delivery-calculations';
 
+function missingPickupLocationException(
+  message: string,
+  product: any,
+  line: BasketShippingLine,
+  baseQuantity: number,
+  offer: any,
+) {
+  const diagnostics = offer.pickupLocationDiagnostics ?? null;
+  const stored = diagnostics?.stored ?? null;
+  const legacy = diagnostics?.legacy ?? null;
+  const location = offer.pickupLocation ?? null;
+  let reason = 'PICKUP_COORDINATES_INVALID';
+  if (!location || diagnostics?.resolvedSource === 'none') {
+    if (stored && !stored.valid) reason = 'BUSINESS_WAREHOUSE_COORDINATES_INVALID';
+    else if (legacy && !legacy.found) reason = 'LEGACY_PICKUP_LOCATION_NOT_FOUND';
+    else reason = 'PICKUP_LOCATION_NOT_CONFIGURED';
+  } else if (diagnostics?.resolvedSource === 'legacy_orchard' && !diagnostics?.resolvedValid) {
+    reason = 'LEGACY_PICKUP_COORDINATES_INVALID';
+  }
+
+  return new BadRequestException({
+    message,
+    error: 'Bad Request',
+    statusCode: 400,
+    code: 'DELIVERY_PICKUP_LOCATION_MISSING',
+    endpoint: 'POST /web/delivery-options',
+    details: {
+      product: {
+        id: String(product?._id ?? line.productId),
+        name: product?.name ?? null,
+        kind: product?.kind ?? null,
+      },
+      cartLine: {
+        productId: line.productId,
+        quantity: line.quantity,
+        unitId: line.unitId ?? 'unit',
+        baseQuantity,
+      },
+      offerSelection: {
+        strategy: line.offerId ? 'explicit_offer_id' : 'first_offer_with_sufficient_stock',
+        requestedOfferId: line.offerId ?? null,
+      },
+      offer: {
+        id: offer.id ?? null,
+        sellerId: offer.sellerId ?? null,
+        sellerName: offer.name ?? null,
+        businessId: offer.businessId ?? null,
+        businessName: offer.businessName ?? null,
+        businessProductId: offer.businessProductId ?? null,
+        source: offer.source ?? null,
+        unit: offer.unit ?? null,
+        availableStock: offer.stock ?? null,
+        totalStock: offer.totalStock ?? null,
+        reservedStock: offer.reservedStock ?? null,
+      },
+      pickupLocation: {
+        reason,
+        resolved: location ? {
+          id: location.id ?? null,
+          title: location.title ?? null,
+          latitude: location.latitude ?? null,
+          longitude: location.longitude ?? null,
+          city: location.city ?? null,
+          province: location.province ?? null,
+        } : null,
+        diagnostics,
+      },
+    },
+  });
+}
+
 export function selfPickupDeliveryOption(now = new Date(), pickupLocations: Array<{ label: string; details?: string; latitude: number; longitude: number }> = []): BasketDeliveryQuote {
   const today = dateFormatter.format(now);
   const start = new Date(today + 'T12:00:00Z');
@@ -75,7 +146,10 @@ export async function quoteBasketDelivery(
       offerQuantities.set(offer.id, (offerQuantities.get(offer.id) ?? 0) + baseQuantity);
       if (!offer.pickupLocation || !Number.isFinite(offer.pickupLocation.latitude) ||
           !Number.isFinite(offer.pickupLocation.longitude)) {
-        throw new BadRequestException('برای دریافت مستقیم، موقعیت بارگیری یکی از تولیدکنندگان ثبت نشده است.');
+        throw missingPickupLocationException(
+          'برای دریافت مستقیم، موقعیت بارگیری یکی از تولیدکنندگان ثبت نشده است.',
+          product, line, baseQuantity, offer,
+        );
       }
       const location = offer.pickupLocation;
       const key = String(location.id ?? [location.latitude, location.longitude].join(':'));
@@ -120,7 +194,10 @@ export async function quoteBasketDelivery(
     if (offeredQuantity > offer.stock) throw new BadRequestException('موجودی عرضه برای تعداد درخواستی کافی نیست.');
     offerQuantities.set(offer.id, offeredQuantity);
     if (!offer.pickupLocation || !Number.isFinite(offer.pickupLocation.latitude) || !Number.isFinite(offer.pickupLocation.longitude)) {
-      throw new BadRequestException('برای یکی از عرضه‌کنندگان، موقعیت بارگیری روی نقشه ثبت نشده است.');
+      throw missingPickupLocationException(
+        'برای یکی از عرضه‌کنندگان، موقعیت بارگیری روی نقشه ثبت نشده است.',
+        product, line, baseQuantity, offer,
+      );
     }
     const dimensions = physical?.shippingDimensions;
     const unitVolume = dimensions

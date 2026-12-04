@@ -1,8 +1,9 @@
 import { Connection, Types } from 'mongoose';
 
-export const CUSTOMER_PRICE_MARKUP_RATE = 0.05;
+// Customer-facing merchandise prices must match the seller's offer exactly.
+ // Currency conversion for business-accounting offers happens before this helper.
 export function customerFacingPrice(producerPrice: number) {
-  return Math.ceil(producerPrice * (1 + CUSTOMER_PRICE_MARKUP_RATE) * 1_000_000) / 1_000_000;
+  return producerPrice;
 }
 
 export interface ProducerPriceRange { min: number; max: number }

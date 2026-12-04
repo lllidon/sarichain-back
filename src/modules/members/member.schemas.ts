@@ -53,6 +53,7 @@ export class MarketplaceMember extends MemberProfile {
   @Prop({ type: Number, min: 0, default: 0 }) karshaBalance!: number;
   @Prop({ type: String, enum: ['KARSA', 'IRR'], default: 'KARSA' }) currencyPreference!: 'KARSA' | 'IRR';
   @Prop({ type: Boolean, default: false, select: false }) currencyChangeLock?: boolean;
+  @Prop({ type: Date, select: false }) currencyChangeLockAt?: Date;
   @Prop({ type: Date }) currencyPreferenceUpdatedAt?: Date;
   @Prop({ type: Date }) onboardingKarshaAwardedAt?: Date;
 }

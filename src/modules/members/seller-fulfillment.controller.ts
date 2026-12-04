@@ -9,6 +9,18 @@ import { SellerFulfillmentService } from './seller-fulfillment.service';
 export class SellerFulfillmentController {
   constructor(private readonly accounts: MarketplaceAccounts, private readonly fulfillment: SellerFulfillmentService) {}
 
+  @Get('diagnostics')
+  @Header('Cache-Control', 'private, no-store')
+  async diagnostics(@Headers('authorization') authorization: string | undefined,
+    @Query('orderNumber') orderNumber?: string) {
+    const member = await this.accounts.requireMember(authorization);
+    const value = orderNumber?.trim();
+    if (value && !/^[a-zA-Z0-9-]{1,80}$/.test(value)) {
+      throw new BadRequestException('شماره سفارش برای ردیابی معتبر نیست.');
+    }
+    return this.fulfillment.diagnostics(member._id, value);
+  }
+
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async list(@Headers('authorization') authorization: string | undefined,

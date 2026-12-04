@@ -7,6 +7,7 @@ import { CartService } from '../cart/cart.service';
 import { customerFacingPrice, producerOffers } from '../catalog/producer-offers';
 import { quoteBasketDelivery, resolveDelivery } from './web-delivery';
 import { OrderPersistenceService } from './order-persistence.service';
+import { CategoryCommissionService } from './category-commission.service';
 import { WebOrderDto } from './dto/web-order.dto';
 import { CheckoutRequestContext, PreparedWebCheckout } from './web-order-checkout.types';
 
@@ -16,6 +17,7 @@ export class WebOrderCheckoutPreparationService {
     private readonly cart: CartService,
     @InjectModel(Product.name) private readonly products: Model<Product>,
     private readonly orderPersistence: OrderPersistenceService,
+    private readonly commissions: CategoryCommissionService,
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
@@ -67,13 +69,17 @@ export class WebOrderCheckoutPreparationService {
     await this.orderPersistence.recordWorkflowLog({ orderId: id, stage: 'checkout.cart.validated', status: 'succeeded', actorId: member._id, correlationId: input.requestId, details: { cartRevision: input.cartRevision } });
     const records = await this.products.find({
       _id: { $in: request.map(item => item.productId) }, isActive: true,
-    }).select('name saleUnit saleUnits maxOrderQuantity kind masterId').lean();
+    }).select('name saleUnit saleUnits maxOrderQuantity kind masterId categoryId').lean();
     const products = new Map(records.map(product => [String(product._id), product]));
     const offers = await producerOffers(this.products.db.db!, [...products.keys()]);
     const masterIds = records.flatMap(product => product.kind === 'variant' && product.masterId ? [product.masterId] : []);
     const parents = masterIds.length ? await this.products.find({ _id: { $in: masterIds }, kind: 'master', isActive: true })
-      .select('name saleUnit saleUnits maxOrderQuantity').lean() : [];
+      .select('name saleUnit saleUnits maxOrderQuantity categoryId').lean() : [];
     const masters = new Map(parents.map(product => [String(product._id), product]));
+    const categoryIds = records.map(product => String(
+      product.kind === 'variant' ? masters.get(String(product.masterId))?.categoryId ?? '' : product.categoryId ?? '',
+    )).filter(Boolean);
+    const commissionRates = await this.commissions.resolveRates(categoryIds);
     const quantities = new Map<string, number>();
     const familyQuantities = new Map<string, number>();
     const offerQuantities = new Map<string, number>();
@@ -82,6 +88,8 @@ export class WebOrderCheckoutPreparationService {
       const product = products.get(productId);
       const parent = product?.kind === 'variant' ? masters.get(String(product.masterId)) : undefined;
       if (!product || (product.kind === 'variant' && !parent)) throw new BadRequestException('یکی از محصولات برای سفارش در دسترس نیست.');
+      const categoryId = String(parent?.categoryId ?? product.categoryId ?? '');
+      const commission = categoryId ? commissionRates.get(categoryId) : undefined;
       const saleUnits = product.saleUnits?.length ? product.saleUnits : parent?.saleUnits;
       const unit = unitId ? saleUnits?.find(option => option.code === unitId) : undefined;
       if (unitId && !unit) throw new BadRequestException('واحد فروش محصول در دسترس نیست.');
@@ -120,6 +128,13 @@ export class WebOrderCheckoutPreparationService {
         unitName: unit?.name ?? offer.unit, unitsPerPack,
         price: { min: customerFacingPrice(offer.price), max: customerFacingPrice(offer.price) },
         producerPrice: offer.price, pickupLocation: offer.pickupLocation,
+        commissionCategoryId: categoryId || undefined,
+        commissionCategoryName: commission?.categoryName ?? undefined,
+        commissionRateBps: commission?.rateBps ?? 0,
+        commissionRatePercent: (commission?.rateBps ?? 0) / 100,
+        commissionSourceCategoryId: commission?.sourceCategoryId ?? undefined,
+        commissionSourceCategoryName: commission?.sourceCategoryName ?? undefined,
+        commissionPolicyVersion: commission?.policyVersion ?? 0,
         offerId: offer.id, sellerId: offer.sellerId, sellerName: offer.name,
       };
     });

@@ -18,10 +18,6 @@ export abstract class OrderPersistenceBaseService {
       this.db.collection<any>('orderItems').createIndex({ sellerId: 1, createdAt: -1 }, { name: 'ix_order_items_seller_created', sparse: true }),
       this.db.collection<any>('orderMeta').createIndex({ updatedAt: -1 }, { name: 'ix_order_meta_updated' }),
       this.db.collection<any>('orderEvents').createIndex({ orderId: 1, occurredAt: 1 }, { name: 'ix_order_events_timeline' }),
-      this.db.collection<any>('orderProcessingLogs').createIndex({ 'actor.id': 1, occurredAt: -1 }, { name: 'ix_order_processing_actor_time' }),
-      this.db.collection<any>('orderProcessingLogs').createIndex({ correlationId: 1, occurredAt: 1 }, { name: 'ix_order_processing_correlation' }),
-      this.db.collection<any>('orderListDiagnostics').createIndex({ memberId: 1, queriedAt: -1 }, { name: 'ix_order_list_diagnostics_member_time' }),
-      this.db.collection<any>('orderListDiagnostics').createIndex({ queriedAt: 1 }, { name: 'ttl_order_list_diagnostics_30d', expireAfterSeconds: 2592000 }),
     ]);
   }
 
